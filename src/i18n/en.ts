@@ -2,7 +2,7 @@ export const en = {
   meta: {
     title: 'DBDC Studio — Mobile App & Game Development Studio',
     description:
-      'Warsaw studio building mobile apps and games end to end: concept, UI/UX, engineering, testing. Makers of Ticket Flow, SAKE Control and CatMon.',
+      'Warsaw studio building mobile apps and games end to end: concept, UI/UX, engineering, testing. Makers of Ticket Flow, SAKE Control, CatMon and OSIRIS.',
     privacyDescription:
       'How DBDC Studio collects, uses, shares and protects personal data in its apps, games and websites, and how to exercise your rights.',
     privacyTitle: 'Privacy Policy — DBDC Studio',
@@ -81,7 +81,7 @@ export const en = {
   },
   products: {
     heading: 'Our products',
-    lead: 'Three products we designed, built and run ourselves.',
+    lead: 'Four products we designed, built and run ourselves.',
     visit: 'Open',
     platforms: 'Platforms',
     languages: 'Languages',
@@ -92,11 +92,11 @@ export const en = {
       ticketflow: {
         category: 'SaaS · Work management',
         tagline: 'A ticket system for clients and teams',
-        text: 'Ticket Flow is a request panel for agencies, teams and freelancers. A client or teammate creates a task with a photo, and you take it from “New” to “Done”. Statuses, threads, project versions, goals and deadlines — everything in one place instead of scattered chats.',
-        features: ['#Tickets_with_photos', '#Kanban_statuses', '#Realtime_threads', '#Releases', '#Goals_&_deadlines', '#Push_notifications'],
-        platforms: 'Web, iOS, Android, macOS, Windows',
+        text: 'Ticket Flow is a ticket tracker for agencies, freelancers and teams. A client files a task with a screenshot, and you take it from “New” to “Done”. Statuses, threads, assignees, a project chat with the client, a calendar that syncs with Google, Apple and Outlook, releases and push notifications — one place instead of five messengers.',
+        features: ['#Tickets_with_photos', '#Project_chat', '#Calendar_sync', '#Assignees', '#Releases', '#Push_notifications'],
+        platforms: 'Web, iOS · Android, macOS, Windows — coming soon',
         languages: 'EN · PL · RU',
-        pricing: '7 days free, then $12/mo',
+        pricing: '7 days free, then $12/mo or $120/yr',
       },
       sake: {
         category: 'SaaS · Monitoring',
@@ -110,11 +110,20 @@ export const en = {
       catmon: {
         category: 'Mobile game',
         tagline: 'The cat collecting game born on real streets',
-        text: 'Photograph a real street cat — AI turns it into a unique collectible card nobody else can ever get. One cat, one card, worldwide. Build your collection, battle live players, explore dungeons and win tournaments. No pay-to-win, ever — and part of the project supports the Na Paluchu shelter in Warsaw.',
+        text: 'Photograph a real street cat — AI turns it into a unique collectible card nobody else can ever get. One cat, one card, worldwide. Battle live players in the Arena, clear the Dark Paw dungeons, go fishing, send squads on expeditions and win Saturday tournaments. No pay-to-win, ever — and part of the project supports the Na Paluchu shelter in Warsaw.',
         features: ['#Real_cats', '#AI_cards', '#Live_battles', '#Tournaments', '#Dungeons', '#No_pay_to_win'],
         platforms: 'iOS, Android — coming soon',
         languages: 'EN · PL · RU · FR',
         pricing: 'Free to play',
+      },
+      osiris: {
+        category: 'App · AI planner',
+        tagline: 'A planner with an AI assistant for busy people',
+        text: 'OSIRIS keeps your calendar, tasks, clients, payments and work hours in one place. Tell Osi, the built-in AI assistant, what is on your mind in plain words — he turns it into events and tasks, and changes nothing until you tap “Apply”. Count shifts and earnings, send your employer a clean PDF report, track goals and mood, share plans with friends.',
+        features: ['#AI_assistant_Osi', '#Calendar', '#Work_hours', '#PDF_reports', '#Clients_&_payments', '#Widgets_&_Siri'],
+        platforms: 'Web · iOS, Android — coming soon',
+        languages: 'EN · PL · RU',
+        pricing: 'Free plan, Pro from 9.99 zł/mo',
       },
     },
   },

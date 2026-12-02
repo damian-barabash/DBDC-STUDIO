@@ -35,9 +35,10 @@ const ORG = {
 }
 
 const PRODUCT_LD = {
-  ticketflow: { '@type': 'SoftwareApplication', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, iOS, Android, macOS, Windows', price: '12.00' },
-  sake: { '@type': 'SoftwareApplication', applicationCategory: 'DeveloperApplication', operatingSystem: 'Web, iOS, Android', price: '7.00' },
-  catmon: { '@type': 'VideoGame', applicationCategory: 'GameApplication', operatingSystem: 'iOS, Android', gamePlatform: ['iOS', 'Android'], price: '0' },
+  ticketflow: { '@type': 'SoftwareApplication', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, iOS, Android, macOS, Windows', price: '12.00', priceCurrency: 'USD' },
+  sake: { '@type': 'SoftwareApplication', applicationCategory: 'DeveloperApplication', operatingSystem: 'Web, iOS, Android', price: '7.00', priceCurrency: 'USD' },
+  catmon: { '@type': 'VideoGame', applicationCategory: 'GameApplication', operatingSystem: 'iOS, Android', gamePlatform: ['iOS', 'Android'], price: '0', priceCurrency: 'USD' },
+  osiris: { '@type': 'SoftwareApplication', applicationCategory: 'ProductivityApplication', operatingSystem: 'Web, iOS, Android', price: '0', priceCurrency: 'PLN' },
 }
 
 function homeGraph(lang, url) {
@@ -67,7 +68,7 @@ function homeGraph(lang, url) {
       '@type': 'ItemList',
       name: t.products.heading,
       itemListElement: PRODUCTS.map((p, i) => {
-        const { price, ...kind } = PRODUCT_LD[p.id]
+        const { price, priceCurrency, ...kind } = PRODUCT_LD[p.id]
         const c = t.products.items[p.id]
         return {
           '@type': 'ListItem',
@@ -81,7 +82,7 @@ function homeGraph(lang, url) {
             inLanguage: c.languages.split(' · ').map((x) => x.toLowerCase()),
             author: { '@id': ORG['@id'] },
             publisher: { '@id': ORG['@id'] },
-            offers: { '@type': 'Offer', price, priceCurrency: 'USD' },
+            offers: { '@type': 'Offer', price, priceCurrency },
           },
         }
       }),

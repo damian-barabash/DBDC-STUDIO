@@ -14,6 +14,7 @@ Legal entity: Maksym Yehorov Maksikon, ul. Zamiany 18 lok. 46, 02-786 Warszawa, 
 
 ## Products
 
-- [Ticket Flow](https://ticketflow.pl/): a ticket system for clients and teams. A client or teammate creates a task with a photo and the team takes it from "New" to "Done". Statuses, threads, project versions, goals and deadlines. Web, iOS, Android, macOS, Windows. EN/PL/RU. 7 days free, then $12/month.
+- [Ticket Flow](https://ticketflow.pl/): a ticket system for clients and teams. A client or teammate creates a task with a photo and the team takes it from "New" to "Done". Statuses, threads, assignees, a project chat with the client, a calendar synced with Google/Apple/Outlook, releases and push notifications. Web and iOS now; Android, macOS and Windows coming soon. EN/PL/RU. 7 days free, then $12/month or $120/year.
 - [SAKE Control System](https://sakecontrol.pl/): uptime monitoring for sites, databases and servers. Checks every minute, alerts within seconds, SSL and ports, latency charts, team access. EN/PL/RU. 7 days free, then $7/month.
 - [CatMon](https://catmongame.app/): a free mobile game for iOS and Android (coming soon). Photograph a real street cat and AI turns it into a unique collectible card. Live battles, tournaments, dungeons. No pay-to-win. Part of the project supports the Na Paluchu shelter in Warsaw.
+- [OSIRIS](https://myosiris.app/): a planner with an AI assistant for busy people. Calendar, tasks, clients and payments, work hours with PDF reports for employers, goals, mood, friends. Osi, the built-in assistant, turns plain words into events and tasks. Web version available now; iOS and Android coming soon. EN/PL/RU. Free plan; paid plans from 9.99 zł/month.

@@ -4,7 +4,7 @@ export const pl: Dict = {
   meta: {
     title: 'DBDC Studio — tworzenie aplikacji mobilnych i gier',
     description:
-      'Warszawskie studio tworzące aplikacje mobilne i gry od koncepcji po sklep: UI/UX, programowanie, testy. Twórcy Ticket Flow, SAKE Control i CatMon.',
+      'Warszawskie studio tworzące aplikacje mobilne i gry od koncepcji po sklep: UI/UX, programowanie, testy. Twórcy Ticket Flow, SAKE Control, CatMon i OSIRIS.',
     privacyDescription:
       'Jak DBDC Studio zbiera, wykorzystuje, udostępnia i chroni dane osobowe w swoich aplikacjach, grach i serwisach oraz jak skorzystać ze swoich praw.',
     privacyTitle: 'Polityka prywatności — DBDC Studio',
@@ -83,7 +83,7 @@ export const pl: Dict = {
   },
   products: {
     heading: 'Nasze produkty',
-    lead: 'Trzy produkty, które sami zaprojektowaliśmy, zbudowaliśmy i rozwijamy.',
+    lead: 'Cztery produkty, które sami zaprojektowaliśmy, zbudowaliśmy i rozwijamy.',
     visit: 'Otwórz',
     platforms: 'Platformy',
     languages: 'Języki',
@@ -94,11 +94,11 @@ export const pl: Dict = {
       ticketflow: {
         category: 'SaaS · Zarządzanie pracą',
         tagline: 'System zgłoszeń dla klientów i zespołów',
-        text: 'Ticket Flow to panel zgłoszeń dla agencji, zespołów i freelancerów. Klient lub współpracownik zakłada zadanie ze zdjęciem, a Ty prowadzisz je od „Nowy” do „Gotowe”. Statusy, wątki, wersje projektu, cele i terminy — wszystko w jednym miejscu zamiast w rozrzuconych czatach.',
-        features: ['#Zgłoszenia_ze_zdjęciami', '#Statusy_Kanban', '#Wątki_na_żywo', '#Wersje', '#Cele_i_terminy', '#Powiadomienia_push'],
-        platforms: 'Web, iOS, Android, macOS, Windows',
+        text: 'Ticket Flow to tracker zgłoszeń dla agencji, freelancerów i zespołów. Klient zakłada zadanie ze zrzutem ekranu, a Ty prowadzisz je od „Nowy” do „Gotowe”. Statusy, wątki, osoby odpowiedzialne, czat projektu z klientem, kalendarz zsynchronizowany z Google, Apple i Outlook, wydania i powiadomienia push — jedno miejsce zamiast pięciu komunikatorów.',
+        features: ['#Zgłoszenia_ze_zdjęciami', '#Czat_projektu', '#Synchronizacja_kalendarza', '#Odpowiedzialni', '#Wydania', '#Powiadomienia_push'],
+        platforms: 'Web, iOS · Android, macOS, Windows — wkrótce',
         languages: 'EN · PL · RU',
-        pricing: '7 dni za darmo, potem $12/mies.',
+        pricing: '7 dni za darmo, potem $12/mies. lub $120/rok',
       },
       sake: {
         category: 'SaaS · Monitoring',
@@ -112,11 +112,20 @@ export const pl: Dict = {
       catmon: {
         category: 'Gra mobilna',
         tagline: 'Gra o kolekcjonowaniu prawdziwych ulicznych kotów',
-        text: 'Sfotografuj prawdziwego kota na ulicy — AI zamieni go w unikalną kartę kolekcjonerską, której nikt inny już nie zdobędzie. Jeden kot, jedna karta, na całym świecie. Buduj kolekcję, walcz z żywymi graczami, zwiedzaj lochy i wygrywaj turnieje. Bez pay-to-win, nigdy — a część projektu wspiera schronisko Na Paluchu w Warszawie.',
+        text: 'Sfotografuj prawdziwego kota na ulicy — AI zamieni go w unikalną kartę kolekcjonerską, której nikt inny już nie zdobędzie. Jeden kot, jedna karta, na całym świecie. Walcz z żywymi graczami na Arenie, przechodź lochy Mrocznej Łapy, łów ryby, wysyłaj drużyny na wyprawy i wygrywaj sobotnie turnieje. Bez pay-to-win, nigdy — a część projektu wspiera schronisko Na Paluchu w Warszawie.',
         features: ['#Prawdziwe_koty', '#Karty_AI', '#Walki_na_żywo', '#Turnieje', '#Lochy', '#Bez_pay_to_win'],
         platforms: 'iOS, Android — wkrótce',
         languages: 'EN · PL · RU · FR',
         pricing: 'Darmowa',
+      },
+      osiris: {
+        category: 'Aplikacja · Planer AI',
+        tagline: 'Planer z asystentem AI dla zapracowanych',
+        text: 'OSIRIS trzyma kalendarz, zadania, klientów, płatności i godziny pracy w jednym miejscu. Powiedz Osi, wbudowanemu asystentowi AI, co masz w głowie, zwykłymi słowami — Osi zamieni to w wydarzenia i zadania, a niczego nie zmieni, dopóki nie stukniesz „Zastosuj”. Licz zmiany i zarobki, wysyłaj pracodawcy czytelny raport PDF, śledź cele i nastrój, dziel się planami ze znajomymi.',
+        features: ['#Asystent_AI_Osi', '#Kalendarz', '#Godziny_pracy', '#Raporty_PDF', '#Klienci_i_płatności', '#Widżety_i_Siri'],
+        platforms: 'Web · iOS, Android — wkrótce',
+        languages: 'EN · PL · RU',
+        pricing: 'Plan darmowy, płatne od 9,99 zł/mies.',
       },
     },
   },
