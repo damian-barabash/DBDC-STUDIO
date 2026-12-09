@@ -84,10 +84,12 @@ export default function PostPage() {
   const author = post.created_by ? store.adminById.get(post.created_by) : undefined
   const approver = post.approved_by ? store.adminById.get(post.approved_by) : undefined
   const editable = ['draft', 'pending_approval', 'rejected'].includes(post.status)
-  const sent = !!post.escendo_post_id
+  const sent = !!post.escendo_post_id || !!post.zernio_post_id
   const approval = store.settings.approval_required === true
   const totals = (['views', 'likes', 'comments', 'shares'] as const).map((k) => ({ k, v: targets.reduce((s, x) => s + (x[k] ?? 0), 0) }))
-  const hasTiktok = targets.some((x) => x.platform === 'tiktok') || post.target_account_ids.some((a) => store.accountById.get(a)?.platform === 'tiktok')
+  // предупреждение про «Входящие» — только для TikTok через Escendo (Zernio публикует сразу)
+  const inboxTiktok = (id: string | null) => { const a = id ? store.accountById.get(id) : undefined; return a?.platform === 'tiktok' && a.provider !== 'zernio' }
+  const hasTiktok = targets.some((x) => inboxTiktok(x.account_id)) || post.target_account_ids.some(inboxTiktok)
 
   async function act(action: string, payload: Record<string, unknown>, ok?: string, after?: () => void) {
     setBusy(true)

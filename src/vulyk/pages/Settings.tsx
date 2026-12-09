@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { ApiError, syncNow } from '../lib/api'
 import { LANG_NAMES, useI18n } from '../i18n'
 import { useStore } from '../lib/store'
-import { PLATFORMS, type Lang } from '../lib/types'
+import { PLATFORMS, type Account, type Lang } from '../lib/types'
 import { I, Plat } from '../components/Icons'
 import { Modal, Switch, initials, stagger, useConfirm, useToast } from '../components/ui'
 import { PinPad, usePin } from '../components/Pin'
@@ -239,6 +239,8 @@ function Accounts() {
   const nav = useNavigate()
   const [checking, setChecking] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  const [ttUrl, setTtUrl] = useState<string | null>(null)
+  const [ttBusy, setTtBusy] = useState(false)
   const [newName, setNewName] = useState('')
   const known = useRef(new Set(store.accounts.map((a) => a.id)))
 
@@ -267,6 +269,18 @@ function Accounts() {
     if (n && waiting) { toast(fill(t.settings.found, { n })); setWaiting(false) }
   }, [store.accounts]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // TikTok через Zernio: получаем ссылку входа (после PIN) и даём открыть её кликом — так браузер не блокирует окно
+  async function connectTiktok() {
+    setTtBusy(true)
+    const r = await run<{ url: string }>('connect_account', { platform: 'tiktok', return_url: location.origin + location.pathname })
+    setTtBusy(false)
+    if (r?.url) setTtUrl(r.url)
+  }
+  async function disconnect(a: Account) {
+    if (!(await confirm(fill(t.settings.disconnectConfirm, { handle: a.handle }), { danger: true, ok: t.settings.disconnect }))) return
+    if (await run('disconnect_account', { account_id: a.id }, t.common.done)) store.reload(['accounts'])
+  }
+
   async function setGroup(accId: string, groupId: string) {
     const { error } = await supabase.from('accounts').update({ group_id: groupId || null }).eq('id', accId)
     if (error) toast(errText(error, i18n), 'err')
@@ -293,6 +307,16 @@ function Accounts() {
       <div className="card">
         <div className="card-head">
           <div><h3><I.link />{t.settings.connectTitle}</h3><p>{t.settings.connectText}</p></div>
+        </div>
+        <div className="ai-box hstack" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+          <span className="hstack" style={{ flexWrap: 'nowrap', alignItems: 'flex-start', flex: '1 1 320px' }}>
+            <Plat platform="tiktok" /><span style={{ fontSize: 13 }}>{t.settings.tiktokVia}</span>
+          </span>
+          {ttUrl ? (
+            <a className="btn btn-dark" href={ttUrl} target="_blank" rel="noreferrer noopener" onClick={() => { setWaiting(true); setTtUrl(null) }}><I.external />{t.settings.tiktokLogin}</a>
+          ) : (
+            <button className="btn btn-dark" disabled={ttBusy} onClick={connectTiktok}><I.link />{t.settings.connectTiktok}</button>
+          )}
         </div>
         <div className="steps">
           {[t.settings.step1, t.settings.step2, t.settings.step3].map((s, i) => (
@@ -352,6 +376,9 @@ function Accounts() {
                           <button className="btn btn-ghost btn-xs" onClick={async () => { if (await run('set_account_hidden', { account_id: a.id, hidden: !a.hidden }, t.common.done)) store.reload(['accounts']) }}>
                             {a.hidden ? t.settings.show : t.settings.hide}
                           </button>
+                          {a.provider === 'zernio' && a.status !== 'disconnected' && (
+                            <button className="btn btn-ghost btn-xs" onClick={() => disconnect(a)}>{t.settings.disconnect}</button>
+                          )}
                         </td>
                       </tr>
                     )

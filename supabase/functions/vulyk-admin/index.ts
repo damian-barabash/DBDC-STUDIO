@@ -2,6 +2,9 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { admin, audit, escendo, handle, HttpError, isoWithOffset, json, requireAdmin } from '../_shared/vulyk.ts'
 import { upsertEscendoPost, type EPost } from '../_shared/sync.ts'
+import { createConnection, disconnectAccount, recomputePostStatus, sendToZernio, upsertZernioPost, zernio } from '../_shared/zernio.ts'
+
+const ALLOWED_RETURN = ['https://dbdcstudio.pl', 'https://www.dbdcstudio.pl', 'http://localhost:5173', 'http://localhost:4173']
 
 type Actor = { id: string; email: string }
 type Body = { action: string; pin: string; [k: string]: any }
@@ -112,13 +115,50 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
     } else if (!['draft', 'pending_approval', 'rejected'].includes(post.status)) {
       throw new HttpError(400, 'already_sent')
     }
-    const ep = await sendToEscendo(db, post)
+    const targets = await resolveTargets(db, post)
+    const esc = targets.filter((x) => x.provider !== 'zernio'), zer = targets.filter((x) => x.provider === 'zernio')
+    let ep: EPost | null = null, zpId: string | null = null
+    if (esc.length) {
+      ep = await sendToEscendo(db, post, esc)
+      await upsertEscendoPost(db, ep, post.id)
+    }
+    if (zer.length) {
+      try {
+        const zp = await sendToZernio(db, post, zer)
+        zpId = zp.id
+        await upsertZernioPost(db, zp, post.id)
+      } catch (e) {
+        if (!ep) throw e
+        // Escendo уже принял пост — TikTok помечаем ошибкой, его можно повторить
+        await markFailed(db, post.id, zer, e)
+      }
+    }
     await db.from('posts').update({ approved_by: actor.id, approved_at: new Date().toISOString(), reject_reason: null }).eq('id', post.id)
-    await upsertEscendoPost(db, ep, post.id)
     await audit(db, actor, approvalRequired ? 'post.approved' : 'post.published', 'posts', post.id, {
-      escendo_post_id: ep.id, when: post.scheduled_at ?? 'now', accounts: (ep.targets ?? []).map((t) => t.account),
+      escendo_post_id: ep?.id ?? null, zernio_post_id: zpId, when: post.scheduled_at ?? 'now', accounts: targets.map((t) => `${t.platform}:${t.handle}`),
     })
-    return { escendo_post_id: ep.id, status: ep.status }
+    return { escendo_post_id: ep?.id ?? null, zernio_post_id: zpId }
+  },
+
+  // Подключение аккаунта через Zernio (TikTok): ссылка на вход в TikTok
+  async connect_account(db, actor, b) {
+    const platform = String(b.platform ?? '')
+    if (platform !== 'tiktok') throw new HttpError(400, 'unsupported_platform')
+    const ret = String(b.return_url ?? '')
+    if (!ALLOWED_RETURN.some((o) => ret.startsWith(o + '/'))) throw new HttpError(400, 'bad_return_url')
+    const c = await createConnection(platform, ret)
+    await audit(db, actor, 'account.connect_started', null, null, { platform, via: 'zernio' })
+    return { url: c.url }
+  },
+
+  async disconnect_account(db, actor, b) {
+    const { data: acc } = await db.from('accounts').select('id,escendo_id,provider,platform,handle').eq('id', b.account_id).maybeSingle()
+    if (!acc) throw new HttpError(404, 'account_not_found')
+    if (acc.provider !== 'zernio') throw new HttpError(400, 'unsupported_platform')
+    await disconnectAccount(acc.escendo_id)
+    await db.from('accounts').update({ status: 'disconnected' }).eq('id', acc.id)
+    await audit(db, actor, 'account.disconnected', 'accounts', acc.id, { platform: acc.platform, handle: acc.handle })
+    return {}
   },
 
   async reject_post(db, actor, b) {
@@ -137,6 +177,10 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
       const ep = await escendo<EPost>(`/posts/${post.escendo_post_id}`, { method: 'PATCH', body: JSON.stringify({ when: isoWithOffset(when) }) })
       await upsertEscendoPost(db, ep, post.id)
     }
+    if (post.zernio_post_id) {
+      const zp = await zernio(`/posts/${post.zernio_post_id}`, { method: 'PATCH', body: JSON.stringify({ scheduledFor: when.toISOString() }), idem: crypto.randomUUID() })
+      if (zp?.id) await upsertZernioPost(db, zp, post.id)
+    }
     await db.from('posts').update({ scheduled_at: when.toISOString() }).eq('id', post.id)
     await audit(db, actor, 'post.rescheduled', 'posts', post.id, { from: post.scheduled_at, to: when.toISOString() })
     return {}
@@ -144,11 +188,26 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
 
   async retry_post(db, actor, b) {
     const post = await loadPost(db, b.post_id)
-    if (!post.escendo_post_id) throw new HttpError(400, 'not_sent')
-    const r = await escendo<{ retried: number; post: EPost }>(`/posts/${post.escendo_post_id}/retry`, { method: 'POST' })
-    await upsertEscendoPost(db, r.post, post.id)
-    await audit(db, actor, 'post.retried', 'posts', post.id, { retried: r.retried })
-    return { retried: r.retried }
+    if (!post.escendo_post_id && !post.zernio_post_id && !['failed', 'partly_published'].includes(post.status)) throw new HttpError(400, 'not_sent')
+    let retried = 0
+    if (post.escendo_post_id) {
+      const r = await escendo<{ retried: number; post: EPost }>(`/posts/${post.escendo_post_id}/retry`, { method: 'POST' })
+      await upsertEscendoPost(db, r.post, post.id)
+      retried += r.retried ?? 0
+    }
+    // Zernio: заново отправляем только аккаунты с ошибкой
+    const { data: failed } = await db.from('post_targets').select('account_id,status').eq('post_id', post.id)
+    const failedIds = new Set((failed ?? []).filter((t) => /fail|cancel/i.test(t.status ?? '')).map((t) => t.account_id))
+    const { data: zaccs } = await db.from('accounts').select('id,escendo_id,platform,handle,provider').eq('provider', 'zernio')
+    const zer = (zaccs ?? []).filter((a) => failedIds.has(a.id))
+    if (zer.length) {
+      if (post.zernio_post_id) { try { await zernio(`/posts/${post.zernio_post_id}`, { method: 'DELETE' }) } catch { /* опубликованный или уже удалён */ } }
+      const zp = await sendToZernio(db, post, zer, `-r${Date.now()}`)
+      await upsertZernioPost(db, zp, post.id)
+      retried += zer.length
+    }
+    await audit(db, actor, 'post.retried', 'posts', post.id, { retried })
+    return { retried }
   },
 
   async delete_post(db, actor, b) {
@@ -156,6 +215,12 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
     if (post.escendo_post_id) {
       try { await escendo(`/posts/${post.escendo_post_id}`, { method: 'DELETE' }) } catch (e) {
         if (!(e instanceof HttpError && e.status === 404)) throw e
+      }
+    }
+    if (post.zernio_post_id) {
+      // опубликованное в TikTok остаётся (Zernio не удаляет опубликованное этим вызовом)
+      try { await zernio(`/posts/${post.zernio_post_id}`, { method: 'DELETE' }) } catch (e) {
+        if (!(e instanceof HttpError && [400, 404, 409].includes(e.status))) console.error('zernio delete', e)
       }
     }
     const paths = (post.media ?? []).flatMap((m: any) => [m.path, m.preview, m.poster]).filter(Boolean)
@@ -179,16 +244,30 @@ function tempPassword() {
 }
 
 /** Отправка поста в Escendo: медиа → загрузки, аккаунты → id Escendo */
-async function sendToEscendo(db: SupabaseClient, post: any): Promise<EPost> {
-  // Аккаунты: выбранные напрямую + из выбранных групп (без скрытых и отключённых)
-  const { data: accs } = await db.from('accounts').select('id,escendo_id,platform,group_id,hidden,status')
+type Acc = { id: string; escendo_id: string; platform: string; handle: string; provider: string; status: string | null }
+
+/** Аккаунты поста: выбранные напрямую + из выбранных групп (без скрытых и отключённых) */
+async function resolveTargets(db: SupabaseClient, post: any): Promise<Acc[]> {
+  const { data: accs } = await db.from('accounts').select('id,escendo_id,platform,handle,provider,group_id,hidden,status')
   const ids = new Set<string>(post.target_account_ids ?? [])
   for (const acc of accs ?? []) if (acc.group_id && (post.target_group_ids ?? []).includes(acc.group_id)) ids.add(acc.id)
   const targets = (accs ?? []).filter((x) => ids.has(x.id) && !x.hidden && x.status !== 'disconnected')
   if (!targets.length) throw new HttpError(400, 'no_accounts')
   const bad = targets.filter((x) => /reconnect/i.test(x.status ?? ''))
   if (bad.length) throw new HttpError(400, 'needs_reconnect', { accounts: bad.map((x) => x.id) })
+  return targets as Acc[]
+}
 
+async function markFailed(db: SupabaseClient, postId: string, accs: Acc[], e: unknown) {
+  const msg = e instanceof HttpError ? String(e.extra?.message ?? e.code) : String((e as Error)?.message ?? e)
+  for (const a of accs) {
+    const { data: tgt } = await db.from('post_targets').upsert({ post_id: postId, account_id: a.id, platform: a.platform, status: 'failed', error: msg }, { onConflict: 'post_id,account_id' }).select('id').single()
+    if (tgt) await db.from('alerts').upsert({ kind: 'failed', dedupe_key: `failed:${tgt.id}`, account_id: a.id, post_id: postId, payload: { error: msg, handle: a.handle } }, { onConflict: 'dedupe_key', ignoreDuplicates: true })
+  }
+  await recomputePostStatus(db, postId)
+}
+
+async function sendToEscendo(db: SupabaseClient, post: any, targets: Acc[]): Promise<EPost> {
   const media: any[] = post.media ?? []
   const payload: Record<string, unknown> = {
     accounts: targets.map((x) => x.escendo_id),

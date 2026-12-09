@@ -14,7 +14,7 @@ function details(r: AuditRow): string {
   const d = r.details ?? {}
   const parts: string[] = []
   for (const [k, v] of Object.entries(d)) {
-    if (v == null || k === 'escendo_post_id') continue
+    if (v == null || k === 'escendo_post_id' || k === 'zernio_post_id') continue
     if (Array.isArray(v)) parts.push(`${k}: ${v.length}`)
     else if (typeof v === 'object') parts.push(`${k}: ${JSON.stringify(v).slice(0, 80)}`)
     else parts.push(`${k}: ${String(v).slice(0, 80)}`)

@@ -21,7 +21,10 @@ export interface Group {
 
 export interface Account {
   id: string
+  /** ID аккаунта у провайдера (Escendo или Zernio) */
   escendo_id: string
+  provider: 'escendo' | 'zernio'
+  avatar_url: string | null
   platform: string
   handle: string
   display_name: string | null
@@ -63,13 +66,14 @@ export interface Post {
   media_kind: 'text' | 'video' | 'photo' | 'carousel'
   target_account_ids: string[]
   target_group_ids: string[]
-  options: { instagram_type?: 'reel' | 'story'; first_comment?: string }
+  options: { instagram_type?: 'reel' | 'story'; first_comment?: string; tiktok?: TiktokOptions }
   scheduled_at: string | null
   status: PostStatus
   approved_by: string | null
   approved_at: string | null
   reject_reason: string | null
   escendo_post_id: string | null
+  zernio_post_id: string | null
   ai_review: AiReview | null
   external: boolean
   published_at: string | null
@@ -123,3 +127,10 @@ export interface AiReview {
 }
 
 export const CAPTION_LIMITS: Record<Platform, number> = { tiktok: 2200, instagram: 2200, facebook: 2200, threads: 500 }
+
+export interface TiktokOptions {
+  allow_comment?: boolean
+  allow_duet?: boolean
+  allow_stitch?: boolean
+  ai_generated?: boolean
+}

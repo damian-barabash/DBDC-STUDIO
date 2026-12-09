@@ -5,12 +5,12 @@ import { supabase } from '../lib/supabase'
 import { aiCall, ApiError } from '../lib/api'
 import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
-import { CAPTION_LIMITS, PLATFORMS, type AiReview, type MediaItem, type Platform, type Post } from '../lib/types'
+import { CAPTION_LIMITS, PLATFORMS, type AiReview, type MediaItem, type Platform, type Post, type TiktokOptions } from '../lib/types'
 import { MAX_PHOTOS, MAX_VIDEO, isImage, isVideo, kindOf, makeExtras, mediaPath, signedUrl, toJpeg, uploadWithProgress, videoMeta } from '../lib/media'
 import { heatmap, nextBestSlot, toLocalInput } from '../lib/metrics'
 import { ScoreRing } from '../components/Charts'
 import { I, Plat } from '../components/Icons'
-import { Segmented, stagger, useToast } from '../components/ui'
+import { Segmented, Switch, stagger, useToast } from '../components/ui'
 import { usePin } from '../components/Pin'
 import { errText } from '../components/Shell'
 import { loadTargets } from './Dashboard'
@@ -44,6 +44,7 @@ export default function Compose() {
   })
   const [igType, setIgType] = useState<'reel' | 'story'>('reel')
   const [firstComment, setFirstComment] = useState('')
+  const [tt, setTt] = useState<TiktokOptions>({ allow_comment: true, allow_duet: true, allow_stitch: true, ai_generated: false })
   const [review, setReview] = useState<AiReview | null>(null)
   const [reviewCached, setReviewCached] = useState(false)
   const [ideas, setIdeas] = useState<{ title: string; caption: string; hashtags: string[] }[]>([])
@@ -67,6 +68,7 @@ export default function Compose() {
       if (p.scheduled_at) { setMode('schedule'); setWhen(toLocalInput(new Date(p.scheduled_at))) }
       setIgType(p.options?.instagram_type ?? 'reel')
       setFirstComment(p.options?.first_comment ?? '')
+      if (p.options?.tiktok) setTt((x) => ({ ...x, ...p.options.tiktok }))
       setReview(p.ai_review)
       const urls = await Promise.all(p.media.map((m) => signedUrl(m.path)))
       setTiles(p.media.map((m, i) => ({ ...m, key: m.path, src: urls[i] ?? '', progress: null })))
@@ -83,6 +85,7 @@ export default function Compose() {
     return store.visibleAccounts.filter((a) => set.has(a.id))
   }, [accIds, groupIds, store.visibleAccounts])
   const platforms = [...new Set(effective.map((a) => a.platform as Platform))]
+  const zTiktok = effective.some((a) => a.platform === 'tiktok' && a.provider === 'zernio')
   const media: MediaItem[] = tiles.map(({ key: _k, src: _s, progress: _p, compress: _c, ...m }) => m)
   const mk = kindOf(media)
   const uploading = tiles.some((x) => x.progress !== null || x.compress != null)
@@ -183,7 +186,7 @@ export default function Compose() {
     const row = {
       caption, account_captions: accountCaptions, media, media_kind: mk,
       target_account_ids: accIds, target_group_ids: groupIds,
-      options: { ...(platforms.includes('instagram') && mk === 'video' ? { instagram_type: igType } : {}), ...(firstComment.trim() ? { first_comment: firstComment.trim() } : {}) },
+      options: { ...(platforms.includes('instagram') && mk === 'video' ? { instagram_type: igType } : {}), ...(zTiktok ? { tiktok: tt } : {}), ...(firstComment.trim() ? { first_comment: firstComment.trim() } : {}) },
       scheduled_at: mode === 'schedule' ? new Date(when).toISOString() : null,
       ai_review: review, status,
     }
@@ -434,6 +437,21 @@ export default function Compose() {
                 <span>{t.compose.firstComment}</span>
                 <input className="input" maxLength={500} placeholder={t.compose.firstCommentPh} value={firstComment} onChange={(e) => setFirstComment(e.target.value)} />
               </label>
+            </motion.div>
+          )}
+
+          {zTiktok && (
+            <motion.div className="card" variants={stagger.item}>
+              <div className="card-head"><div><h3><Plat platform="tiktok" />{t.compose.ttTitle}</h3><p>{t.compose.ttPublic}</p></div></div>
+              <div className="stack" style={{ gap: 10 }}>
+                <div className="hstack" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}><span style={{ fontSize: 13 }}>{t.compose.ttComments}</span><Switch on={tt.allow_comment !== false} onChange={(v) => setTt((x) => ({ ...x, allow_comment: v }))} label={t.compose.ttComments} /></div>
+                {mk === 'video' && <div className="hstack" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}><span style={{ fontSize: 13 }}>{t.compose.ttDuet}</span><Switch on={tt.allow_duet !== false} onChange={(v) => setTt((x) => ({ ...x, allow_duet: v }))} label={t.compose.ttDuet} /></div>}
+                {mk === 'video' && <div className="hstack" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}><span style={{ fontSize: 13 }}>{t.compose.ttStitch}</span><Switch on={tt.allow_stitch !== false} onChange={(v) => setTt((x) => ({ ...x, allow_stitch: v }))} label={t.compose.ttStitch} /></div>}
+                <div className="hstack" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}><span style={{ fontSize: 13 }}>{t.compose.ttAi}</span><Switch on={!!tt.ai_generated} onChange={(v) => setTt((x) => ({ ...x, ai_generated: v }))} label={t.compose.ttAi} /></div>
+              </div>
+              <div className="muted small" style={{ marginTop: 12 }}>
+                <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer noopener" style={{ textDecoration: 'underline' }}>{t.compose.ttConsent}</a>
+              </div>
             </motion.div>
           )}
 

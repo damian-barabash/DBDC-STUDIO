@@ -1,6 +1,7 @@
 // Синхронизация с Escendo: аккаунты, посты, статистика, алерты
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { escendo, mapPostStatus } from './vulyk.ts'
+import { recomputePostStatus, syncZernioAccounts, syncZernioPosts } from './zernio.ts'
 
 type EAccount = { id: string; platform: string; handle: string; status?: string; followers?: number | null; project_id?: string | null }
 type ETarget = {
@@ -18,7 +19,7 @@ export async function syncAccounts(db: SupabaseClient) {
   const seen: string[] = []
   for (const a of accounts ?? []) {
     seen.push(a.id)
-    const { data: existing } = await db.from('accounts').select('id,status').eq('escendo_id', a.id).maybeSingle()
+    const { data: existing } = await db.from('accounts').select('id,status').eq('escendo_id', a.id).eq('provider', 'escendo').maybeSingle()
     const row = {
       escendo_id: a.id,
       platform: (a.platform ?? '').toLowerCase(),
@@ -44,7 +45,7 @@ export async function syncAccounts(db: SupabaseClient) {
     }
   }
   // Пропавшие из Escendo аккаунты помечаем как отключённые (история постов остаётся)
-  const { data: all } = await db.from('accounts').select('id,escendo_id,status')
+  const { data: all } = await db.from('accounts').select('id,escendo_id,status').eq('provider', 'escendo')
   for (const r of all ?? []) {
     if (!seen.includes(r.escendo_id) && r.status !== 'disconnected') {
       await db.from('accounts').update({ status: 'disconnected' }).eq('id', r.id)
@@ -60,6 +61,7 @@ export async function upsertEscendoPost(db: SupabaseClient, p: EPost, ourPostId?
     const { data } = await db.from('posts').select('id').eq('escendo_post_id', p.id).maybeSingle()
     postId = data?.id
   }
+  const { data: mixed } = postId ? await db.from('posts').select('zernio_post_id').eq('id', postId).maybeSingle() : { data: null }
   const status = mapPostStatus(p.status)
   const publishedAts = (p.targets ?? []).map((t) => t.published_at).filter(Boolean) as string[]
   const published_at = publishedAts.length ? publishedAts.sort()[0] : null
@@ -77,10 +79,10 @@ export async function upsertEscendoPost(db: SupabaseClient, p: EPost, ourPostId?
     }).select('id').single()
     postId = data!.id
   } else {
-    await db.from('posts').update({ escendo_post_id: p.id, status, scheduled_at: p.scheduled_at ?? null, published_at }).eq('id', postId)
+    await db.from('posts').update({ escendo_post_id: p.id, scheduled_at: p.scheduled_at ?? null, ...(mixed?.zernio_post_id ? {} : { status, published_at }) }).eq('id', postId)
   }
 
-  const { data: accs } = await db.from('accounts').select('id,escendo_id,handle,platform')
+  const { data: accs } = await db.from('accounts').select('id,escendo_id,handle,platform').eq('provider', 'escendo')
   const byEsc = new Map((accs ?? []).map((a) => [a.escendo_id, a]))
 
   for (const t of p.targets ?? []) {
@@ -112,6 +114,8 @@ export async function upsertEscendoPost(db: SupabaseClient, p: EPost, ourPostId?
       await db.from('alerts').upsert({ kind: 'tiktok_inbox', dedupe_key: `tiktok_inbox:${tgt.id}`, account_id: acc?.id ?? null, post_id: postId, payload: { handle: acc?.handle ?? t.account } }, { onConflict: 'dedupe_key', ignoreDuplicates: true })
     }
   }
+  // пост ушёл и в Escendo, и в Zernio — статус считаем по всем целям
+  if (mixed?.zernio_post_id) await recomputePostStatus(db, postId!)
   return postId
 }
 
@@ -175,8 +179,10 @@ export async function computeAlerts(db: SupabaseClient) {
 }
 
 export async function syncAll(db: SupabaseClient) {
-  const accounts = await syncAccounts(db)
-  const posts = await syncPosts(db)
+  // каждый провайдер отдельно: сбой одного не останавливает другой
+  const safe = async (name: string, f: () => Promise<number>) => { try { return await f() } catch (e) { console.error(name, e); return 0 } }
+  const accounts = (await safe('escendo accounts', () => syncAccounts(db))) + (await safe('zernio accounts', () => syncZernioAccounts(db)))
+  const posts = (await safe('escendo posts', () => syncPosts(db))) + (await safe('zernio posts', () => syncZernioPosts(db)))
   await computeAlerts(db)
   await purgeMedia(db).catch((e) => console.error('purgeMedia', e))
   await db.from('settings').upsert({ key: 'last_sync', value: { at: new Date().toISOString(), accounts, posts } })
