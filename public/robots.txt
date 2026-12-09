@@ -1,4 +1,4 @@
-# dbdcstudio.pl — весь сайт открыт для поисковиков и ИИ-ассистентов.
+# dbdcstudio.pl — сайт открыт для поисковиков и ИИ-ассистентов, кроме внутренней панели /vulyk/.
 # Все роботы перечислены одной группой: робот со своей группой правила «*» не читает.
 User-agent: *
 User-agent: Googlebot
@@ -13,5 +13,7 @@ User-agent: Google-Extended
 User-agent: Applebot-Extended
 User-agent: CCBot
 Allow: /
+# Внутренняя панель VULYK — закрыта от всех роботов (плюс noindex в самой странице)
+Disallow: /vulyk/
 
 Sitemap: https://dbdcstudio.pl/sitemap.xml
