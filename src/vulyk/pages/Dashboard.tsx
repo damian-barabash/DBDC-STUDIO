@@ -8,8 +8,8 @@ import { useStore } from '../lib/store'
 import type { AuditRow, MediaItem, Post, Target } from '../lib/types'
 import { PLATFORMS } from '../lib/types'
 import { daily, delta, heatmap, inRange, periodFor, prevPeriod, sum, type Metric, type Period } from '../lib/metrics'
-import { ActivityChart, Donut, DONUT_SHADES, Heatmap, Sparkbars } from '../components/Charts'
-import { Delta, PeriodPicker, Thumb } from '../components/bits'
+import { ActivityChart, Donut, DONUT_SHADES, Heatmap } from '../components/Charts'
+import { Delta, Kpi, PeriodPicker, Thumb } from '../components/bits'
 import { I, Plat } from '../components/Icons'
 import { VulykLogo } from '../components/Logo'
 import { CountUp, stagger, useToast } from '../components/ui'
@@ -72,12 +72,14 @@ export function Dashboard() {
   ]
 
   const activity = useMemo(() => {
-    const v = daily(ts, period, 'views'), l = daily(ts, period, 'likes')
-    return v.map((d, i) => ({ day: d.day, bar: d.value, line: l[i].value }))
+    const v = daily(ts, period, 'views'), l = daily(ts, period, 'likes'), pv = daily(ts, prevPeriod(period), 'views')
+    return v.map((d, i) => ({ day: d.day, bar: d.value, line: l[i].value, prev: pv[i]?.value ?? 0 }))
   }, [ts, period])
 
   const byPlatform = PLATFORMS.map((p) => ({ label: t.platform[p], platform: p, value: sum(cur.filter((x) => x.platform === p), 'views') }))
   const totalViews = byPlatform.reduce((s, p) => s + p.value, 0)
+  const byAccount = store.visibleAccounts.map((a) => ({ a, views: sum(cur.filter((x) => x.account_id === a.id), 'views') })).sort((x, y) => y.views - x.views)
+  const maxAcc = Math.max(1, ...byAccount.map((r) => r.views))
   const heat = useMemo(() => heatmap(ts.filter((x) => inRange(x, periodFor('90')))), [ts])
   const top = [...cur].filter((x) => x.views != null).sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, 5)
 
@@ -136,25 +138,28 @@ export function Dashboard() {
       </motion.div>
 
       <div className="grid kpis">
-        {kpis.map((k) => (
-          <motion.div key={k.key} className="card kpi" variants={stagger.item}>
-            <div className="kpi-top">{k.label}<span className="kpi-ico">{(() => { const C = I[k.icon]; return <C /> })()}</span></div>
-            <div className="kpi-mid">
-              <div className="kpi-val"><CountUp value={k.value} format={compact} /></div>
-              {k.spark.length > 0 && <Sparkbars values={k.spark} />}
-            </div>
-            <div className="kpi-delta">{k.prev != null ? <><Delta value={delta(k.value, k.prev)} />{t.dash.vsPrev}</> : <span>{store.visibleAccounts.length} · {t.nav.accounts.toLowerCase()}</span>}</div>
-          </motion.div>
-        ))}
+        {kpis.map((k) => {
+          const C = I[k.icon]
+          return (
+            <motion.div key={k.key} variants={stagger.item} style={{ display: 'grid' }}>
+              <Kpi icon={<C />} label={k.label} value={<CountUp value={k.value} format={compact} />}
+                delta={k.prev != null ? delta(k.value, k.prev) : null}
+                sub={k.prev != null ? t.dash.vsPrev : `${store.visibleAccounts.length} · ${t.nav.accounts.toLowerCase()}`} />
+            </motion.div>
+          )
+        })}
       </div>
 
       <div className="grid row-2-1 mt">
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head">
             <div><h3><I.chart />{t.dash.activity}</h3><p>{t.dash.activitySub}</p></div>
-            <div className="legend"><span><i style={{ background: '#151515' }} />{t.dash.views}</span><span><i style={{ background: '#9a9894' }} />{t.dash.likes}</span></div>
           </div>
-          <ActivityChart data={activity} barLabel={t.dash.views} lineLabel={t.dash.likes} />
+          <ActivityChart data={activity} barLabel={t.dash.views} lineLabel={t.dash.likes} prevLabel={t.dash.prevPeriod} />
+          <div className="chart-foot">
+            <div className="legend"><span><i style={{ background: '#161616' }} />{t.dash.views}</span><span><i style={{ background: '#dcdbd6' }} />{t.dash.prevPeriod}</span></div>
+            <div className="total">{t.common.all}<b>{compact(kpis[0].value)}</b>{kpis[0].prev != null && <Delta value={delta(kpis[0].value, kpis[0].prev)} />}</div>
+          </div>
         </motion.div>
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head"><div><h3><I.globe />{t.dash.byPlatform}</h3><p>{t.dash.byPlatformSub}</p></div></div>
@@ -178,7 +183,7 @@ export function Dashboard() {
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head">
             <div><h3><I.flame />{t.dash.topPosts}</h3></div>
-            <button className="btn btn-ghost btn-sm" onClick={() => nav('/posts?tab=published')}>{t.common.viewAll}<I.right /></button>
+            <button className="btn btn-light btn-xs" onClick={() => nav('/posts?tab=published')}>{t.common.viewAll}</button>
           </div>
           {!top.length ? <p className="muted">{t.common.noData}</p> : (
             <div className="list">
@@ -211,7 +216,7 @@ export function Dashboard() {
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head">
             <div><h3><I.calendar />{t.dash.upcoming}</h3></div>
-            <button className="btn btn-ghost btn-sm" onClick={() => nav('/calendar')}>{t.common.viewAll}<I.right /></button>
+            <button className="btn btn-light btn-xs" onClick={() => nav('/calendar')}>{t.common.viewAll}</button>
           </div>
           {!upcoming.length ? <p className="muted">{t.common.noData}</p> : (
             <div className="list">
@@ -228,7 +233,7 @@ export function Dashboard() {
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head">
             <div><h3><I.log />{t.dash.events}</h3></div>
-            <button className="btn btn-ghost btn-sm" onClick={() => nav('/journal')}>{t.common.viewAll}<I.right /></button>
+            <button className="btn btn-light btn-xs" onClick={() => nav('/journal')}>{t.common.viewAll}</button>
           </div>
           {!events.length ? <p className="muted">{t.common.noData}</p> : (
             <div className="list">
@@ -243,24 +248,16 @@ export function Dashboard() {
         </motion.div>
       </div>
 
-      <motion.div className="grid row-3 mt" variants={stagger.item} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-        {PLATFORMS.map((p) => {
-          const accs = store.visibleAccounts.filter((a) => a.platform === p)
-          const pv = cur.filter((x) => x.platform === p)
-          return (
-            <div key={p} className="card">
-              <div className="hstack" style={{ justifyContent: 'space-between' }}>
-                <span className="hstack"><Plat platform={p} size="lg" /><b>{t.platform[p]}</b></span>
-                <span className="pill">{accs.length}</span>
-              </div>
-              <div className="hstack" style={{ marginTop: 14, gap: 18 }}>
-                <span><span className="muted small">{t.dash.views}</span><br /><b style={{ fontSize: 18 }}>{compact(sum(pv, 'views'))}</b></span>
-                <span><span className="muted small">{t.dash.posts}</span><br /><b style={{ fontSize: 18 }}>{pv.length}</b></span>
-                <span><span className="muted small">{t.dash.followers}</span><br /><b style={{ fontSize: 18 }}>{compact(accs.reduce((s, a) => s + (a.followers ?? 0), 0))}</b></span>
-              </div>
-            </div>
-          )
-        })}
+      <motion.div className="card mt" variants={stagger.item}>
+        <div className="card-head"><div><h3><I.users />{t.reports.byAccount}</h3><p>{t.dash.byPlatformSub}</p></div></div>
+        {!byAccount.length ? <p className="muted">{t.common.noData}</p> : byAccount.map((r, i) => (
+          <div key={r.a.id} className="hbar">
+            <span className="hstack ellipsis" style={{ gap: 8, flexWrap: 'nowrap' }}><Plat platform={r.a.platform} />{r.a.display_name || r.a.handle}</span>
+            <span className="track"><motion.span className="fill" style={{ display: 'block', width: `${Math.max(2, (r.views / maxAcc) * 100)}%` }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.1 + i * 0.05, type: 'spring', stiffness: 200, damping: 26 }} /></span>
+            <b>{compact(r.views)}</b>
+            <em>{totalViews ? Math.round((r.views / totalViews) * 100) : 0}%</em>
+          </div>
+        ))}
       </motion.div>
     </motion.div>
   )

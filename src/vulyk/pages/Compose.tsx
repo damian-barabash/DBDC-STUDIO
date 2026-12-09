@@ -6,7 +6,7 @@ import { aiCall, ApiError } from '../lib/api'
 import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
 import { CAPTION_LIMITS, PLATFORMS, type AiReview, type MediaItem, type Platform, type Post } from '../lib/types'
-import { MAX_PHOTOS, MAX_VIDEO, isImage, isVideo, kindOf, mediaPath, signedUrl, toJpeg, uploadWithProgress, videoMeta } from '../lib/media'
+import { MAX_PHOTOS, MAX_VIDEO, isImage, isVideo, kindOf, makeExtras, mediaPath, signedUrl, toJpeg, uploadWithProgress, videoMeta } from '../lib/media'
 import { heatmap, nextBestSlot, toLocalInput } from '../lib/metrics'
 import { ScoreRing } from '../components/Charts'
 import { I, Plat } from '../components/Icons'
@@ -15,7 +15,7 @@ import { usePin } from '../components/Pin'
 import { errText } from '../components/Shell'
 import { loadTargets } from './Dashboard'
 
-type Tile = MediaItem & { key: string; preview: string; progress: number | null }
+type Tile = MediaItem & { key: string; src: string; progress: number | null; compress?: number | null }
 
 export default function Compose() {
   const { id } = useParams()
@@ -69,7 +69,7 @@ export default function Compose() {
       setFirstComment(p.options?.first_comment ?? '')
       setReview(p.ai_review)
       const urls = await Promise.all(p.media.map((m) => signedUrl(m.path)))
-      setTiles(p.media.map((m, i) => ({ ...m, key: m.path, preview: urls[i] ?? '', progress: null })))
+      setTiles(p.media.map((m, i) => ({ ...m, key: m.path, src: urls[i] ?? '', progress: null })))
       setLoaded(true)
     })
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -83,9 +83,9 @@ export default function Compose() {
     return store.visibleAccounts.filter((a) => set.has(a.id))
   }, [accIds, groupIds, store.visibleAccounts])
   const platforms = [...new Set(effective.map((a) => a.platform as Platform))]
-  const media: MediaItem[] = tiles.map(({ kind, path, mime, size, w, h }) => ({ kind, path, mime, size, w, h }))
+  const media: MediaItem[] = tiles.map(({ key: _k, src: _s, progress: _p, compress: _c, ...m }) => m)
   const mk = kindOf(media)
-  const uploading = tiles.some((x) => x.progress !== null)
+  const uploading = tiles.some((x) => x.progress !== null || x.compress != null)
 
   const warnings: string[] = []
   if (platforms.includes('tiktok') && mk !== 'video') warnings.push(t.compose.warnTiktokVideo)
@@ -110,7 +110,7 @@ export default function Compose() {
     for (const f of [...vids, ...imgs.slice(0, room)]) {
       const key = crypto.randomUUID()
       const video = isVideo(f)
-      const tile: Tile = { key, kind: video ? 'video' : 'photo', path: '', mime: video ? (f.type || 'video/mp4') : 'image/jpeg', size: f.size, preview: URL.createObjectURL(f), progress: 0 }
+      const tile: Tile = { key, kind: video ? 'video' : 'photo', path: '', mime: video ? (f.type || 'video/mp4') : 'image/jpeg', size: f.size, src: URL.createObjectURL(f), progress: 0, compress: video ? 0 : null }
       setTiles((x) => [...x, tile])
       try {
         let blob: Blob = f, w = 0, h = 0
@@ -118,8 +118,13 @@ export default function Compose() {
         else ({ blob, w, h } = await toJpeg(f))
         const ext = video ? (f.name.split('.').pop() ?? 'mp4').toLowerCase() : 'jpg'
         const path = mediaPath(store.me.id, ext)
-        await uploadWithProgress(blob, path, tile.mime, (p) => setTiles((x) => x.map((y) => (y.key === key ? { ...y, progress: p } : y))))
-        setTiles((x) => x.map((y) => (y.key === key ? { ...y, path, size: blob.size, w, h, progress: null } : y)))
+        const patch = (v: Partial<Tile>) => setTiles((x) => x.map((y) => (y.key === key ? { ...y, ...v } : y)))
+        // Сжатые копии делаем параллельно с загрузкой оригинала: после публикации оригинал удаляется,
+        // а для просмотра остаются они (видео ≈480p без звука + обложка, фото ≈1080 px)
+        const extras = makeExtras(f, blob, video, (c) => patch({ compress: c })).catch(() => ({} as Partial<MediaItem>))
+        await uploadWithProgress(blob, path, tile.mime, (p) => patch({ progress: p }))
+        patch({ path, size: blob.size, w, h, progress: null })
+        patch({ ...(await extras), compress: null })
       } catch (e) {
         setTiles((x) => x.filter((y) => y.key !== key))
         toast((e as Error).message === 'too_big' ? t.compose.tooBig : errText(e, i18n), 'err')
@@ -130,7 +135,8 @@ export default function Compose() {
     const tile = tiles.find((x) => x.key === k)
     setTiles((x) => x.filter((y) => y.key !== k))
     // Файл, ещё не сохранённый в посте, удаляем из хранилища сразу
-    if (tile?.path && !postId) supabase.storage.from('vulyk-media').remove([tile.path])
+    const files = [tile?.path, tile?.preview, tile?.poster].filter(Boolean) as string[]
+    if (files.length && !postId) supabase.storage.from('vulyk-media').remove(files)
   }
   function onDrop(e: DragEvent) {
     e.preventDefault()
@@ -244,9 +250,10 @@ export default function Compose() {
                 <AnimatePresence>
                   {tiles.map((x, i) => (
                     <motion.div key={x.key} className="media-tile" layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}>
-                      {x.kind === 'video' ? <video src={x.preview} muted playsInline preload="metadata" /> : <img src={x.preview} alt="" />}
+                      {x.kind === 'video' ? <video src={x.src} muted playsInline preload="metadata" /> : <img src={x.src} alt="" />}
                       {tiles.length > 1 && <span className="idx">{i + 1}</span>}
-                      {x.progress !== null && <><span className="prog-label">{fill(t.compose.uploading, { p: x.progress })}</span><span className="prog" style={{ width: `${x.progress}%` }} /></>}
+                      {x.progress !== null ? <><span className="prog-label">{fill(t.compose.uploading, { p: x.progress })}</span><span className="prog" style={{ width: `${x.progress}%` }} /></>
+                        : x.compress != null && <><span className="prog-label">{fill(t.compose.compressing, { p: x.compress })}</span><span className="prog" style={{ width: `${x.compress}%` }} /></>}
                       <button className="rm" onClick={() => removeTile(x.key)} aria-label={t.common.delete}><I.x /></button>
                     </motion.div>
                   ))}

@@ -158,7 +158,7 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
         if (!(e instanceof HttpError && e.status === 404)) throw e
       }
     }
-    const paths = (post.media ?? []).map((m: any) => m.path).filter(Boolean)
+    const paths = (post.media ?? []).flatMap((m: any) => [m.path, m.preview, m.poster]).filter(Boolean)
     if (paths.length) await db.storage.from('vulyk-media').remove(paths)
     await db.from('posts').delete().eq('id', post.id)
     await audit(db, actor, 'post.deleted', 'posts', post.id, { caption: String(post.caption ?? '').slice(0, 120), escendo_post_id: post.escendo_post_id })
@@ -209,13 +209,19 @@ async function sendToEscendo(db: SupabaseClient, post: any): Promise<EPost> {
   if (post.media_kind === 'video') {
     const v = media.find((m) => m.kind === 'video')
     if (!v) throw new HttpError(400, 'no_media')
-    // Escendo скачивает файл сам: даём подписанную ссылку на 7 дней (для отложенных постов)
-    const { data, error } = await db.storage.from('vulyk-media').createSignedUrl(v.path, 7 * 24 * 3600)
+    if (v.purged) throw new HttpError(400, 'no_media')
+    // Escendo скачивает файл сам: ссылка живёт минимум 7 дней и минимум до времени публикации + 3 дня
+    const until = post.scheduled_at ? new Date(post.scheduled_at).getTime() + 3 * 864e5 : 0
+    const ttl = Math.ceil(Math.max(7 * 864e5, until - Date.now()) / 1000)
+    const { data, error } = await db.storage.from('vulyk-media').createSignedUrl(v.path, ttl)
     if (error || !data) throw new HttpError(500, 'signed_url_failed')
     payload.video_url = data.signedUrl
   } else if (post.media_kind === 'photo' || post.media_kind === 'carousel') {
     const ids: string[] = []
-    for (const m of media.filter((x) => x.kind === 'photo')) ids.push(await uploadPhoto(db, m.path))
+    for (const m of media.filter((x) => x.kind === 'photo')) {
+      if (m.purged) throw new HttpError(400, 'no_media')
+      ids.push(await uploadPhoto(db, m.path))
+    }
     if (!ids.length) throw new HttpError(400, 'no_media')
     payload.photo_upload_ids = ids
   } else if (targets.some((x) => ['tiktok', 'instagram'].includes(x.platform))) {

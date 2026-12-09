@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { signedUrl } from '../lib/media'
 import type { MediaItem, PostStatus } from '../lib/types'
@@ -9,15 +9,18 @@ import { Popover } from './ui'
 /** Миниатюра поста: фото/первый кадр видео из приватного хранилища */
 export function Thumb({ media, kind }: { media?: MediaItem[]; kind?: string }) {
   const first = media?.[0]
+  // для превью берём самое лёгкое: обложку видео / сжатое фото, иначе оригинал
+  const src = first ? (first.kind === 'video' ? (first.poster ?? first.path) : (first.preview ?? first.path)) : undefined
+  const asImg = !!first && (first.kind === 'photo' || !!first.poster || (first.purged && first.mime.startsWith('image/')))
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    if (first?.path) signedUrl(first.path).then((u) => live && setUrl(u))
+    if (src) signedUrl(src).then((u) => live && setUrl(u))
     return () => { live = false }
-  }, [first?.path])
+  }, [src])
   return (
     <span className="thumb">
-      {url && first?.kind === 'photo' ? <img src={url} alt="" loading="lazy" />
+      {url && asImg ? <img src={url} alt="" loading="lazy" />
         : url && first?.kind === 'video' ? <video src={url + '#t=0.5'} muted preload="metadata" playsInline />
         : kind === 'video' ? <I.video /> : kind === 'photo' || kind === 'carousel' ? <I.image /> : <I.text />}
     </span>
@@ -68,9 +71,21 @@ export function Delta({ value }: { value: number }) {
   const { pct } = useI18n()
   const neg = value < 0
   return (
-    <b className={neg ? 'neg' : ''}>
-      {neg ? <I.arrowDown style={{ width: 12, height: 12 }} /> : <I.arrowUp style={{ width: 12, height: 12 }} />}
+    <span className={`delta${neg ? ' neg' : ''}`}>
+      {neg ? <I.arrowDown /> : <I.arrowUp />}
       {pct(value)}
-    </b>
+    </span>
+  )
+}
+
+/** Карточка показателя: иконка в кружке, подпись, значение + плашка изменения, строка-пояснение */
+export function Kpi({ icon, label, value, delta, sub }: { icon?: ReactNode; label: string; value: ReactNode; delta?: number | null; sub?: ReactNode }) {
+  return (
+    <div className="card kpi" style={icon ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      {icon && <span className="kpi-ico">{icon}</span>}
+      <div className="kpi-top">{label}</div>
+      <div className="kpi-mid"><span className="kpi-val">{value}</span>{delta != null && <Delta value={delta} />}</div>
+      {sub && <div className="kpi-delta">{sub}</div>}
+    </div>
   )
 }

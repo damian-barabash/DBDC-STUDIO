@@ -18,13 +18,19 @@ import { errText } from '../components/Shell'
 function MediaView({ items }: { items: MediaItem[] }) {
   const [urls, setUrls] = useState<(string | null)[]>([])
   const [idx, setIdx] = useState(0)
-  useEffect(() => { Promise.all(items.map((m) => signedUrl(m.path))).then(setUrls) }, [items])
+  const [posters, setPosters] = useState<(string | null)[]>([])
+  const { t } = useI18n()
+  useEffect(() => {
+    Promise.all(items.map((m) => signedUrl(m.path))).then(setUrls)
+    Promise.all(items.map((m) => (m.poster ? signedUrl(m.poster) : Promise.resolve(null)))).then(setPosters)
+  }, [items])
   if (!items.length) return null
   const m = items[idx], u = urls[idx]
+  const isImg = m.kind === 'photo' || m.mime.startsWith('image/')
   return (
     <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: 'var(--sunken)', aspectRatio: m.w && m.h ? `${m.w}/${m.h}` : '4/5', maxHeight: 560, margin: '0 auto' }}>
-      {u && (m.kind === 'video'
-        ? <video src={u} controls playsInline style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }} />
+      {u && (!isImg
+        ? <video src={u} poster={posters[idx] ?? undefined} controls playsInline style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }} />
         : <motion.img key={u} src={u} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} />)}
       {items.length > 1 && (
         <>
@@ -33,6 +39,7 @@ function MediaView({ items }: { items: MediaItem[] }) {
           <span className="pill dark" style={{ position: 'absolute', bottom: 10, left: '50%', transform: 'translateX(-50%)' }}>{idx + 1} / {items.length}</span>
         </>
       )}
+      {m.purged && <span className="pill" title={t.posts.purged} style={{ position: 'absolute', top: 10, left: 10, background: 'rgba(255,255,255,.9)' }}><I.info /> {t.posts.purgedShort}</span>}
     </div>
   )
 }

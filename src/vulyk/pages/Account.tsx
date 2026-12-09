@@ -6,7 +6,7 @@ import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
 import { daily, delta, er, inRange, periodFor, prevPeriod, sum, type Metric, type Period } from '../lib/metrics'
 import { ActivityChart, GrowthChart } from '../components/Charts'
-import { Delta, PeriodPicker, Thumb } from '../components/bits'
+import { Kpi, PeriodPicker, Thumb } from '../components/bits'
 import { I, Plat } from '../components/Icons'
 import { CountUp, stagger, useToast } from '../components/ui'
 import { loadTargets, type TargetRow } from './Dashboard'
@@ -37,8 +37,8 @@ export default function AccountPage() {
   const cur = useMemo(() => (rows ?? []).filter((x) => inRange(x, period)), [rows, period])
   const prev = useMemo(() => (rows ?? []).filter((x) => inRange(x, prevPeriod(period))), [rows, period])
   const activity = useMemo(() => {
-    const v = daily(rows ?? [], period, 'views'), l = daily(rows ?? [], period, 'likes')
-    return v.map((d, i) => ({ day: d.day, bar: d.value, line: l[i].value }))
+    const v = daily(rows ?? [], period, 'views'), l = daily(rows ?? [], period, 'likes'), pv = daily(rows ?? [], prevPeriod(period), 'views')
+    return v.map((d, i) => ({ day: d.day, bar: d.value, line: l[i].value, prev: pv[i]?.value ?? 0 }))
   }, [rows, period])
 
   const sorted = useMemo(() => {
@@ -92,28 +92,24 @@ export default function AccountPage() {
         </div>
       </motion.div>
 
-      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
         {metrics.map((m) => {
           const C = I[m.icon]
           return (
-            <motion.div key={m.key} className="card kpi" variants={stagger.item}>
-              <div className="kpi-top">{m.label}<span className="kpi-ico"><C /></span></div>
-              <div className="kpi-val"><CountUp value={sum(cur, m.key)} format={compact} /></div>
-              <div className="kpi-delta"><Delta value={delta(sum(cur, m.key), sum(prev, m.key))} />{t.dash.vsPrev}</div>
+            <motion.div key={m.key} variants={stagger.item} style={{ display: 'grid' }}>
+              <Kpi icon={<C />} label={m.label} value={<CountUp value={sum(cur, m.key)} format={compact} />} delta={delta(sum(cur, m.key), sum(prev, m.key))} sub={t.dash.vsPrev} />
             </motion.div>
           )
         })}
-        <motion.div className="card kpi" variants={stagger.item}>
-          <div className="kpi-top">{t.dash.posts}<span className="kpi-ico"><I.stack /></span></div>
-          <div className="kpi-val"><CountUp value={cur.length} format={num} /></div>
-          <div className="kpi-delta"><Delta value={delta(cur.length, prev.length)} />{t.dash.vsPrev}</div>
+        <motion.div variants={stagger.item} style={{ display: 'grid' }}>
+          <Kpi icon={<I.stack />} label={t.dash.posts} value={<CountUp value={cur.length} format={num} />} delta={delta(cur.length, prev.length)} sub={t.dash.vsPrev} />
         </motion.div>
       </div>
 
       <div className="grid row-2-1 mt">
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head"><div><h3><I.chart />{t.dash.activity}</h3><p>{t.dash.activitySub}</p></div></div>
-          <ActivityChart data={activity} barLabel={t.dash.views} lineLabel={t.dash.likes} />
+          <ActivityChart data={activity} barLabel={t.dash.views} lineLabel={t.dash.likes} prevLabel={t.dash.prevPeriod} />
         </motion.div>
         <motion.div className="card" variants={stagger.item}>
           <div className="card-head"><div><h3><I.users />{t.dash.followers}</h3></div></div>

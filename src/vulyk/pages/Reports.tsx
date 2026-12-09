@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
 import { delta, er, inRange, periodFor, prevPeriod, sum, type Period } from '../lib/metrics'
-import { Delta, PeriodPicker } from '../components/bits'
+import { Kpi, PeriodPicker } from '../components/bits'
 import { I, Plat } from '../components/Icons'
 import { downloadFile, stagger } from '../components/ui'
 import { loadTargets, type TargetRow } from './Dashboard'
@@ -66,19 +66,12 @@ export default function Reports() {
         </div>
       </motion.div>
 
-      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
-        {totals.map(({ k, v, d }) => (
-          <motion.div key={k} className="card kpi" variants={stagger.item}>
-            <div className="kpi-top">{t.dash[k]}</div>
-            <div className="kpi-val">{compact(v)}</div>
-            <div className="kpi-delta"><Delta value={d} />{t.dash.vsPrev}</div>
-          </motion.div>
-        ))}
-        <motion.div className="card kpi" variants={stagger.item}>
-          <div className="kpi-top">{t.dash.posts}</div>
-          <div className="kpi-val">{num(cur.length)}</div>
-          <div className="kpi-delta"><Delta value={delta(cur.length, prev.length)} />{t.dash.vsPrev}</div>
-        </motion.div>
+      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        {totals.map(({ k, v, d }) => {
+          const C = I[({ views: 'eye', likes: 'heart', comments: 'comment', shares: 'share' } as const)[k]]
+          return <motion.div key={k} variants={stagger.item} style={{ display: 'grid' }}><Kpi icon={<C />} label={t.dash[k]} value={compact(v)} delta={d} sub={t.dash.vsPrev} /></motion.div>
+        })}
+        <motion.div variants={stagger.item} style={{ display: 'grid' }}><Kpi icon={<I.stack />} label={t.dash.posts} value={num(cur.length)} delta={delta(cur.length, prev.length)} sub={t.dash.vsPrev} /></motion.div>
       </div>
 
       <motion.div className="card mt" variants={stagger.item}>

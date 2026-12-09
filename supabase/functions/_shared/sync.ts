@@ -178,6 +178,39 @@ export async function syncAll(db: SupabaseClient) {
   const accounts = await syncAccounts(db)
   const posts = await syncPosts(db)
   await computeAlerts(db)
+  await purgeMedia(db).catch((e) => console.error('purgeMedia', e))
   await db.from('settings').upsert({ key: 'last_sync', value: { at: new Date().toISOString(), accounts, posts } })
   return { accounts, posts }
+}
+
+/**
+ * Экономия места: оригиналы видео/фото нужны только пока Escendo их не забрал.
+ * - пост опубликован везде → оригиналы удаляем, остаются сжатые превью (preview) и обложки (poster);
+ * - пост завис с ошибкой/частично больше 14 дней → тоже удаляем (повторять уже поздно);
+ * - файлы старше 3 дней, на которые не ссылается ни один пост (удалённые черновики, брошенные загрузки), удаляем.
+ * Оригинал без сжатой копии не трогаем, чтобы пост не остался без картинки.
+ */
+export async function purgeMedia(db: SupabaseClient) {
+  const old = new Date(Date.now() - 14 * 864e5).toISOString()
+  const { data: posts } = await db.from('posts').select('id,status,media,updated_at')
+    .or(`status.eq.published,and(status.in.(failed,partly_published),updated_at.lt.${old})`)
+    .neq('media', '[]').limit(200)
+  for (const p of posts ?? []) {
+    const media: any[] = p.media ?? []
+    const remove: string[] = []
+    const next = media.map((m) => {
+      if (m.purged || !m.path) return m
+      const keep = m.kind === 'video' ? (m.preview ?? m.poster) : m.preview
+      if (!keep) return m
+      remove.push(m.path)
+      return { ...m, original: m.path, path: keep, purged: true, mime: m.kind === 'video' && m.preview ? (m.preview_mime ?? 'video/webm') : 'image/jpeg' }
+    })
+    if (!remove.length) continue
+    const { error } = await db.storage.from('vulyk-media').remove(remove)
+    if (error) { console.error('purge remove', error.message); continue }
+    await db.from('posts').update({ media: next }).eq('id', p.id)
+  }
+  const { data: orphans } = await db.rpc('vulyk_media_orphans')
+  const names = (orphans ?? []).map((o: { name: string }) => o.name)
+  for (let i = 0; i < names.length; i += 100) await db.storage.from('vulyk-media').remove(names.slice(i, i + 100))
 }

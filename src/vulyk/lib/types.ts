@@ -41,6 +41,13 @@ export interface MediaItem {
   size: number
   w?: number
   h?: number
+  /** сжатая копия: видео ≈480p без звука / фото 1080 px */
+  preview?: string
+  preview_mime?: string
+  /** обложка видео (JPEG) */
+  poster?: string
+  /** оригинал удалён после публикации, path указывает на сжатую копию */
+  purged?: boolean
 }
 
 export type PostStatus =

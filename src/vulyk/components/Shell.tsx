@@ -329,7 +329,7 @@ function Topbar({ crumb, onMenu }: { crumb: string; onMenu: () => void }) {
             <button key={p.id} className="pop-item" onClick={() => { setQ(''); nav(`/post/${p.id}`) }}><I.file /><span className="ellipsis">{p.caption || '—'}</span></button>
           ))}
         </Popover>
-        <button ref={bellRef} className="icon-btn" onClick={() => setBell((v) => !v)} aria-label={t.topbar.alerts}>
+        <button ref={bellRef} className="icon-btn boxed" onClick={() => setBell((v) => !v)} aria-label={t.topbar.alerts}>
           <I.bell />
           <AnimatePresence>{unread.length > 0 && (
             <motion.span className="notif-dot" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}>{unread.length > 9 ? '9+' : unread.length}</motion.span>

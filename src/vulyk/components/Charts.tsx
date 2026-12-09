@@ -23,27 +23,25 @@ function niceMax(v: number) {
 }
 
 /** Столбцы (просмотры) + линия (лайки), подсказка при наведении — как в референсе */
-export function ActivityChart({ data, barLabel, lineLabel }: {
-  data: { day: Date; bar: number; line: number }[]
+export function ActivityChart({ data, barLabel, lineLabel, prevLabel }: {
+  data: { day: Date; bar: number; line: number; prev?: number }[]
   barLabel: string
   lineLabel: string
+  prevLabel?: string
 }) {
   const { compact, date } = useI18n()
   const [ref, w] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
   const h = 230, padL = 34, padB = 26, padT = 10
   const iw = Math.max(10, w - padL), ih = h - padB - padT
-  const maxBar = niceMax(Math.max(1, ...data.map((d) => d.bar)))
-  const maxLine = Math.max(1, ...data.map((d) => d.line))
+  const maxBar = niceMax(Math.max(1, ...data.map((d) => Math.max(d.bar, d.prev ?? 0))))
   const n = data.length
   const slot = iw / Math.max(n, 1)
   const bw = Math.max(3, Math.min(26, slot * 0.56))
   const x = (i: number) => padL + slot * i + slot / 2
   const yBar = (v: number) => padT + ih - (v / maxBar) * ih
-  const yLine = (v: number) => padT + ih - (v / maxLine) * ih * 0.62 - ih * 0.12
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * maxBar)
   const labelEvery = Math.ceil(n / 7)
-  const linePath = data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${yLine(d.line).toFixed(1)}`).join(' ')
   const hv = hover != null ? data[hover] : null
 
   return (
@@ -62,34 +60,43 @@ export function ActivityChart({ data, barLabel, lineLabel }: {
         ))}
         {data.map((d, i) => {
           const bh = Math.max(d.bar ? 3 : 0, padT + ih - yBar(d.bar))
+          // серый столбец за чёрным — тот же день прошлого периода (как idle-часть в референсе)
+          const ph = d.prev ? Math.max(3, padT + ih - yBar(d.prev)) : 0
+          const dim = hover != null && hover !== i
           return (
             <g key={i} onMouseEnter={() => setHover(i)}>
               <rect x={padL + slot * i} y={padT} width={slot} height={ih} fill="transparent" />
+              {ph > 0 && (
+                <motion.rect x={x(i) - bw / 2} width={bw} rx={Math.min(4, bw / 2)} y={padT + ih - ph} height={ph} fill="#dcdbd6"
+                  initial={{ scaleY: 0 }} animate={{ scaleY: 1, opacity: dim ? 0.5 : 1 }}
+                  style={{ transformOrigin: `0px ${padT + ih}px`, transformBox: 'view-box' }}
+                  transition={{ type: 'spring', stiffness: 220, damping: 28, delay: hover == null ? 0.05 + i * 0.012 : 0 }} />
+              )}
               <motion.rect
-                x={x(i) - bw / 2} width={bw} rx={Math.min(5, bw / 2)}
+                x={x(i) - bw / 2} width={bw} rx={Math.min(4, bw / 2)}
                 y={padT + ih - bh} height={bh}
-                fill={hover === i ? '#151515' : '#e9e7e3'}
-                initial={{ scaleY: 0 }} animate={{ scaleY: 1 }}
+                fill="#161616"
+                initial={{ scaleY: 0 }} animate={{ scaleY: 1, opacity: dim ? 0.35 : 1 }}
                 style={{ transformOrigin: `0px ${padT + ih}px`, transformBox: 'view-box' }}
-                transition={{ type: 'spring', stiffness: 260, damping: 28, delay: i * 0.012 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 28, delay: hover == null ? i * 0.012 : 0 }}
               />
               {i % labelEvery === 0 && <text className="axis" x={x(i)} y={h - 6} textAnchor="middle">{date(d.day)}</text>}
             </g>
           )
         })}
-        <motion.path d={linePath} fill="none" stroke="#9a9894" strokeWidth={1.6} strokeLinejoin="round"
-          initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1], delay: 0.2 }} />
         {hv && (
           <g pointerEvents="none">
-            <circle cx={x(hover!)} cy={yBar(hv.bar) + 8} r={4.5} fill="#fff" stroke="#151515" strokeWidth={2} />
+            <line x1={x(hover!)} x2={x(hover!)} y1={padT} y2={yBar(Math.max(hv.bar, hv.prev ?? 0)) - 14} stroke="#161616" strokeDasharray="3 3" strokeWidth={1} />
+            <circle cx={x(hover!)} cy={yBar(Math.max(hv.bar, hv.prev ?? 0)) - 10} r={4} fill="#fff" stroke="#161616" strokeWidth={1.8} />
           </g>
         )}
       </svg>
       {hv && (
-        <div className="tooltip" style={{ left: Math.min(x(hover!) + 14, w - 170), top: 6 }}>
+        <div className="tooltip" style={{ left: Math.max(0, Math.min(x(hover!) - 70, w - 160)), top: Math.max(0, yBar(Math.max(hv.bar, hv.prev ?? 0)) - 100) }}>
           <div className="tt-title">{date(hv.day, { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-          <div className="tt-row"><i style={{ background: '#151515' }} />{barLabel}<b>{compact(hv.bar)}</b></div>
-          <div className="tt-row"><i style={{ background: '#9a9894' }} />{lineLabel}<b>{compact(hv.line)}</b></div>
+          <div className="tt-row"><i style={{ background: '#fff' }} />{barLabel}<b>{compact(hv.bar)}</b></div>
+          {hv.prev != null && prevLabel && <div className="tt-row"><i style={{ background: '#8a8984' }} />{prevLabel}<b>{compact(hv.prev)}</b></div>}
+          <div className="tt-row"><i style={{ background: 'transparent', boxShadow: 'inset 0 0 0 1.5px #8a8984' }} />{lineLabel}<b>{compact(hv.line)}</b></div>
         </div>
       )}
     </div>
@@ -99,16 +106,16 @@ export function ActivityChart({ data, barLabel, lineLabel }: {
 /** Кольцо с градиентом от чёрного к серому */
 export function Donut({ parts, center, sub }: { parts: { label: string; value: number }[]; center: string; sub: string }) {
   const total = parts.reduce((s, p) => s + p.value, 0)
-  const r = 62, c = 2 * Math.PI * r
-  const shades = ['#151515', '#4a4947', '#8a8884', '#c4c2bd', '#e2e0dc']
+  const r = 60, c = 2 * Math.PI * r
+  const shades = DONUT_SHADES
   let acc = 0
   return (
     <svg width={160} height={160} viewBox="0 0 160 160" role="img" aria-label={sub} style={{ flexShrink: 0 }}>
-      <circle cx={80} cy={80} r={r} fill="none" stroke="#f1f0ed" strokeWidth={18} />
+      <circle cx={80} cy={80} r={r} fill="none" stroke="#e9e8e4" strokeWidth={22} />
       {total > 0 && parts.map((p, i) => {
         const len = (p.value / total) * c
         const el = (
-          <motion.circle key={p.label} cx={80} cy={80} r={r} fill="none" stroke={shades[i % shades.length]} strokeWidth={18}
+          <motion.circle key={p.label} cx={80} cy={80} r={r} fill="none" stroke={shades[i % shades.length]} strokeWidth={22}
             strokeDasharray={`${len} ${c - len}`} transform="rotate(-90 80 80)"
             initial={{ strokeDashoffset: -acc + len }} animate={{ strokeDashoffset: -acc }}
             transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: i * 0.08 }} />
@@ -116,12 +123,12 @@ export function Donut({ parts, center, sub }: { parts: { label: string; value: n
         acc += len
         return el
       })}
-      <text x={80} y={80} textAnchor="middle" fontSize={26} fontWeight={600} fill="#151515" letterSpacing="-0.03em">{center}</text>
+      <text x={80} y={80} textAnchor="middle" fontSize={24} fontWeight={650} fill="#141414" letterSpacing="-0.03em">{center}</text>
       <text x={80} y={100} textAnchor="middle" fontSize={12} fill="#858480">{sub}</text>
     </svg>
   )
 }
-export const DONUT_SHADES = ['#151515', '#4a4947', '#8a8884', '#c4c2bd', '#e2e0dc']
+export const DONUT_SHADES = ['#161616', '#55544f', '#97958f', '#c9c7c1', '#e2e0dc']
 
 /** Узкие столбики-спарклайн в KPI */
 export function Sparkbars({ values }: { values: number[] }) {
