@@ -46,9 +46,8 @@ img, video { display: block; max-width: 100%; }
 /* ───────────── Рамка приложения ───────────── */
 .app {
   display: grid; grid-template-columns: var(--sidebar) 1fr; gap: var(--gap);
-  height: calc(100dvh - 32px); margin: 16px; padding: var(--gap);
-  background: var(--frame); border-radius: var(--r-frame); overflow: hidden;
-  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+  height: 100dvh; margin: 0; padding: var(--gap);
+  background: var(--frame); overflow: hidden;
 }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 1px 2px 24px; scrollbar-gutter: stable; }
