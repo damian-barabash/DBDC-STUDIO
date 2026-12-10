@@ -687,3 +687,6 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 
 .story-banner:not(.ended) .btn { background: #fff; color: #1d1020; box-shadow: none; }
 .story-banner:not(.ended) .btn:hover { background: #f1e4f6; }
+/* текст тёмных бейджей статусов — белый везде (перебивает цвет текста строк списков) */
+.pill.st.st-ok, .pill.st.st-bad, .pill.st.st-wait,
+.main-col .pill.st.st-ok, .main-col .pill.st.st-bad, .main-col .pill.st.st-wait { color: #fff; }
