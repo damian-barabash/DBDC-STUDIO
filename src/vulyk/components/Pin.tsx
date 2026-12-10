@@ -6,11 +6,15 @@ import { Modal } from './ui'
 import { I } from './Icons'
 
 /** Ввод 4 цифр: точки + клавиатура, плюс ввод с физической клавиатуры */
-export function PinPad({ onComplete, busy, error, shakeKey }: {
+export function PinPad({ onComplete, busy, error, shakeKey, ok, note }: {
   onComplete: (pin: string) => void
   busy?: boolean
   error?: string
   shakeKey?: number
+  /** PIN принят — точки становятся зелёными */
+  ok?: boolean
+  /** подпись под точками во время проверки */
+  note?: string
 }) {
   const [pin, setPin] = useState('')
   const controls = useAnimationControls()
@@ -44,10 +48,15 @@ export function PinPad({ onComplete, busy, error, shakeKey }: {
 
   return (
     <div>
-      <motion.div className="pin-dots" animate={controls}>
-        {[0, 1, 2, 3].map((i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}
+      <motion.div className={`pin-dots${busy ? ' busy' : ''}${ok ? ' ok' : ''}`} animate={controls}>
+        {[0, 1, 2, 3].map((i) => (
+          <motion.i key={i} className={i < pin.length || ok ? 'on' : ''}
+            animate={busy ? { y: [0, -7, 0], scale: [1, 1.15, 1] } : ok ? { scale: [1, 1.35, 1] } : { y: 0, scale: 1 }}
+            transition={busy ? { duration: 0.7, repeat: Infinity, delay: i * 0.11, ease: 'easeInOut' } : ok ? { duration: 0.35, delay: i * 0.05 } : { duration: 0.15 }} />
+        ))}
       </motion.div>
-      <div className="pin-pad">
+      <div className="pin-note" aria-live="polite">{busy || ok ? note : ''}</div>
+      <div className={`pin-pad${busy || ok ? ' dim' : ''}`}>
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((d, i) =>
           d === '' ? <button key={i} className="blank" tabIndex={-1} aria-hidden /> : (
             <button key={i} type="button" onClick={() => press(d)} disabled={busy} aria-label={d === 'del' ? 'delete' : d}>
@@ -80,10 +89,13 @@ export function PinProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [shake, setShake] = useState(0)
+  const [ok, setOk] = useState(false)
+  const [slow, setSlow] = useState(false)
 
   const run = useCallback(<T,>(action: string, payload: Record<string, unknown> = {}) =>
     new Promise<T>((resolve, reject) => {
       setError('')
+      setOk(false)
       setPending({ action, payload, resolve, reject })
     }), [])
 
@@ -96,11 +108,20 @@ export function PinProvider({ children }: { children: ReactNode }) {
     if (!pending) return
     setBusy(true)
     setError('')
+    setSlow(false)
+    // долгие действия (публикация видео и т.п.) — меняем подпись, чтобы было видно, что работа идёт
+    const slowTimer = setTimeout(() => setSlow(true), 1500)
     try {
       const res = await adminAction(pending.action, pin, pending.payload)
+      clearTimeout(slowTimer)
+      setBusy(false)
+      setOk(true)
+      await new Promise((r) => setTimeout(r, 480))
       pending.resolve(res)
       setPending(null)
+      setOk(false)
     } catch (e) {
+      clearTimeout(slowTimer)
       if (e instanceof ApiError && e.code === 'pin_wrong') {
         setError(fill(t.pin.wrong, { n: e.data.left ?? '?' }))
         setShake((s) => s + 1)
@@ -123,11 +144,15 @@ export function PinProvider({ children }: { children: ReactNode }) {
       {children}
       <Modal open={!!pending} onClose={close} label={t.pin.title}>
         <div style={{ textAlign: 'center', marginBottom: 14 }}>
-          <div className="kpi-ico" style={{ width: 44, height: 44, borderRadius: 14, margin: '0 auto 12px' }}><I.lock /></div>
+          <motion.div className={`kpi-ico pin-ico${ok ? ' ok' : ''}`} style={{ width: 44, height: 44, borderRadius: 14, margin: '0 auto 12px' }}
+            animate={busy ? { rotate: [0, -8, 8, 0] } : ok ? { scale: [1, 1.12, 1] } : { rotate: 0, scale: 1 }}
+            transition={busy ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.35 }}>
+            {ok ? <I.check /> : <I.lock />}
+          </motion.div>
           <h2>{t.pin.title}</h2>
           <p className="sub" style={{ marginBottom: 6 }}>{t.pin.subtitle}</p>
         </div>
-        <PinPad onComplete={submit} busy={busy} error={error} shakeKey={shake} />
+        <PinPad onComplete={submit} busy={busy} error={error} shakeKey={shake} ok={ok} note={ok ? t.pin.ok : slow ? t.pin.working : t.pin.checking} />
         <p className="pin-hint">{t.pin.forgot}</p>
       </Modal>
     </PinCtx.Provider>

@@ -67,7 +67,7 @@ export interface Post {
   media_kind: 'text' | 'video' | 'photo' | 'carousel'
   target_account_ids: string[]
   target_group_ids: string[]
-  options: { instagram_type?: 'reel' | 'story'; first_comment?: string; tiktok?: TiktokOptions }
+  options: { instagram_type?: 'reel' | 'story'; first_comment?: string; tiktok?: TiktokOptions; cover?: ReelCover }
   scheduled_at: string | null
   status: PostStatus
   approved_by: string | null
@@ -172,3 +172,6 @@ export interface InboxThreadState {
   done_at: string | null
   done_by: string | null
 }
+
+/** Обложка Reels: кадр из видео (offset_ms) или своя картинка (path в хранилище) */
+export interface ReelCover { mode: 'frame' | 'image'; offset_ms?: number; path?: string }

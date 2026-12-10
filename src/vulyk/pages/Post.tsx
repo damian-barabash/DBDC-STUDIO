@@ -9,7 +9,7 @@ import { signedUrl } from '../lib/media'
 import { er, toLocalInput } from '../lib/metrics'
 import type { MediaItem, Post, Target } from '../lib/types'
 import { GrowthChart } from '../components/Charts'
-import { StatusPill } from '../components/bits'
+import { FormatBadge, StatusPill, STORY_TTL, igFormat, storyEnded } from '../components/bits'
 import { I, Plat } from '../components/Icons'
 import { Modal, stagger, useConfirm, useToast } from '../components/ui'
 import { usePin } from '../components/Pin'
@@ -90,6 +90,7 @@ export default function PostPage() {
   // предупреждение про «Входящие» — только для TikTok через Escendo (Zernio публикует сразу)
   const inboxTiktok = (id: string | null) => { const a = id ? store.accountById.get(id) : undefined; return a?.platform === 'tiktok' && a.provider !== 'zernio' }
   const hasTiktok = targets.some((x) => inboxTiktok(x.account_id)) || post.target_account_ids.some(inboxTiktok)
+  const fmt = igFormat(post, [...targets.map((x) => x.platform ?? ''), ...post.target_account_ids.map((id) => store.accountById.get(id)?.platform ?? '')])
 
   async function act(action: string, payload: Record<string, unknown>, ok?: string, after?: () => void) {
     setBusy(true)
@@ -119,7 +120,7 @@ export default function PostPage() {
       <motion.div className="page-head" variants={stagger.item}>
         <div>
           <button className="btn btn-ghost btn-sm" style={{ marginLeft: -10, marginBottom: 6 }} onClick={() => nav(-1)}><I.left />{t.common.back}</button>
-          <h1 className="hstack" style={{ gap: 12 }}>{t.posts.open} <StatusPill status={post.status} /></h1>
+          <h1 className="hstack" style={{ gap: 12 }}>{t.posts.open} <FormatBadge format={fmt} />{fmt === 'story' && post.status === 'published' && storyEnded(post) ? <span className="pill st st-draft"><span className="d" />{t.posts.storyEnded}</span> : <StatusPill status={post.status} />}</h1>
           <p>
             {post.external ? t.posts.external : `${t.posts.author}: ${author?.display_name || author?.email || '—'}`}
             {approver && ` · ${t.posts.approvedBy}: ${approver.display_name || approver.email}`}
@@ -155,12 +156,27 @@ export default function PostPage() {
       </motion.div>
 
       {post.status === 'rejected' && post.reject_reason && <motion.div className="warn-line" variants={stagger.item} style={{ marginBottom: 14 }}><I.info />{fill(t.posts.rejected, { reason: post.reject_reason })}</motion.div>}
+      {fmt === 'story' && post.published_at && (() => {
+        const ended = storyEnded(post)
+        const end = new Date(new Date(post.published_at).getTime() + STORY_TTL)
+        const link = targets.find((x) => x.platform === 'instagram')?.permalink
+        return (
+          <motion.div className={`story-banner${ended ? ' ended' : ''}`} variants={stagger.item}>
+            <span className="story-ico">{ended ? <I.clock /> : <span className="live-dot" />}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b>{ended ? t.posts.storyEnded : fill(t.posts.storyLive, { time: i18n.rel(end.toISOString()) })}</b>
+              <p>{ended ? t.posts.storyEndedText : t.posts.storyLiveText}</p>
+            </div>
+            <a className="btn btn-light btn-sm" href={ended ? 'https://www.instagram.com/archive/stories/' : (link ?? 'https://www.instagram.com/')} target="_blank" rel="noreferrer noopener"><I.external />{ended ? t.posts.openArchive : t.posts.openStory}</a>
+          </motion.div>
+        )
+      })()}
       {hasTiktok && <motion.div className="warn-line" variants={stagger.item} style={{ marginBottom: 14 }}><I.info />{t.posts.tiktokInbox}</motion.div>}
 
       <div className="grid row-2-1">
         <div className="stack">
           <motion.div className="card" variants={stagger.item}>
-            <div className="grid" style={{ gridTemplateColumns: post.media.length ? 'minmax(0, 320px) minmax(0, 1fr)' : '1fr', gap: 20 }}>
+            <div className={`grid post-body${post.media.length ? ' has-media' : ''}`}>
               {post.media.length > 0 && <MediaView items={post.media} />}
               <div style={{ minWidth: 0 }}>
                 <div className="muted small" style={{ marginBottom: 6 }}>{t.posts.caption}</div>
@@ -218,7 +234,7 @@ export default function PostPage() {
                   </div>
                 )
               })}
-              {post.target_group_ids.map((g) => <div key={g} className="list-row"><I.stack /><span className="main-col"><b>{store.groups.find((x) => x.id === g)?.name ?? '—'}</b></span></div>)}
+              {post.target_group_ids.map((g) => <div key={g} className="list-row"><span className="plat light"><I.stack /></span><span className="main-col"><b>{store.groups.find((x) => x.id === g)?.name ?? '—'}</b></span></div>)}
             </div>
           </motion.div>
         </div>

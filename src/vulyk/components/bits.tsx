@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { signedUrl } from '../lib/media'
-import type { MediaItem, PostStatus } from '../lib/types'
+import type { MediaItem, Post, PostStatus } from '../lib/types'
 import { endOfDay, periodFor, startOfDay, type Period } from '../lib/metrics'
 import { I } from './Icons'
 import { Popover } from './ui'
@@ -29,8 +29,31 @@ export function Thumb({ media, kind }: { media?: MediaItem[]; kind?: string }) {
 
 export function StatusPill({ status }: { status: PostStatus | string }) {
   const { t } = useI18n()
-  const cls = status === 'published' ? 'pill dark' : status === 'failed' || status === 'rejected' ? 'pill warn' : status === 'draft' ? 'pill outline' : 'pill'
-  return <span className={cls}><span className="d" />{(t.status as Record<string, string>)[status] ?? status}</span>
+  // тёмные статусы: зелёный — вышло, красный — ошибка/отклонено, жёлтый — в процессе или ждёт
+  const tone = status === 'published' ? 'st-ok'
+    : status === 'failed' || status === 'rejected' ? 'st-bad'
+    : status === 'draft' ? 'st-draft'
+    : 'st-wait'
+  const live = status === 'publishing' || status === 'processing'
+  return <span className={`pill st ${tone}${live ? ' live' : ''}`}><span className="d" />{(t.status as Record<string, string>)[status] ?? status}</span>
+}
+
+/** Формат Instagram для видео: сторис или Reels (null — не Instagram-видео) */
+export function igFormat(post: Pick<Post, 'options' | 'media_kind' | 'target_account_ids'>, platforms: string[]): 'story' | 'reel' | null {
+  if (post.media_kind !== 'video' || !platforms.includes('instagram')) return null
+  return post.options?.instagram_type === 'story' ? 'story' : 'reel'
+}
+
+/** Сторис живёт 24 часа после публикации */
+export const STORY_TTL = 24 * 3600e3
+export function storyEnded(post: Pick<Post, 'published_at'>) {
+  return !!post.published_at && Date.now() - new Date(post.published_at).getTime() > STORY_TTL
+}
+
+export function FormatBadge({ format }: { format: 'story' | 'reel' | null }) {
+  const { t } = useI18n()
+  if (!format) return null
+  return <span className={`fmt-badge ${format}`}>{format === 'story' ? <I.clock /> : <I.video />}{format === 'story' ? t.posts.storyBadge : t.posts.reelBadge}</span>
 }
 
 /** Выбор периода: 7 / 30 / 90 дней или свой */

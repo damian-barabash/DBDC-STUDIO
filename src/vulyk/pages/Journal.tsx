@@ -55,7 +55,7 @@ export default function Journal() {
       <motion.div className="card" variants={stagger.item}>
         {rows === null ? <p className="muted">{t.common.loading}</p> : !rows.length ? <p className="muted">{t.common.noData}</p> : (
           <div className="table-wrap">
-            <table className="tbl">
+            <table className="tbl cards journal-tbl">
               <thead><tr><th>{t.journal.when}</th><th>{t.journal.actor}</th><th>{t.journal.action}</th><th>{t.journal.details}</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => {

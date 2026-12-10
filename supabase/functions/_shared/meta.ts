@@ -406,6 +406,18 @@ async function mediaUrls(db: SupabaseClient, post: any): Promise<{ kind: 'video'
   return out
 }
 
+/** Обложка Reels: своя картинка → cover_url, кадр из видео → thumb_offset (мс) */
+async function reelCover(db: SupabaseClient, post: any): Promise<Params> {
+  const c = post.options?.cover
+  if (!c) return {}
+  if (c.mode === 'image' && c.path) {
+    const { data } = await db.storage.from('vulyk-media').createSignedUrl(c.path, 86400)
+    if (data?.signedUrl) return { cover_url: data.signedUrl }
+  }
+  if (typeof c.offset_ms === 'number' && c.offset_ms > 0) return { thumb_offset: Math.round(c.offset_ms) }
+  return {}
+}
+
 function captionFor(post: any, acc: MetaAcc) {
   const c = post.account_captions?.[acc.id]
   return typeof c === 'string' && c.trim() ? c : (post.caption ?? '')
@@ -460,7 +472,7 @@ async function stepContainer(kind: 'ig' | 'threads', db: SupabaseClient, post: a
         const m = media[0]
         const story = post.options?.instagram_type === 'story'
         const params: Params = m.kind === 'video'
-          ? { media_type: story ? 'STORIES' : 'REELS', video_url: m.url, ...(story ? {} : { caption: text, share_to_feed: true }) }
+          ? { media_type: story ? 'STORIES' : 'REELS', video_url: m.url, ...(story ? {} : { caption: text, share_to_feed: true, ...(await reelCover(db, post)) }) }
           : { image_url: m.url, caption: text }
         state.container = (await call<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params })).id
       } else {

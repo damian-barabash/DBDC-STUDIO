@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
 import type { Post } from '../lib/types'
-import { StatusPill, Thumb } from '../components/bits'
+import { FormatBadge, StatusPill, Thumb, igFormat, storyEnded } from '../components/bits'
 import { I, Plat } from '../components/Icons'
 import { stagger } from '../components/ui'
 
@@ -68,7 +68,7 @@ export default function Posts() {
           <div className="empty"><I.stack style={{ width: 28, height: 28 }} /><b>{t.posts.empty}</b></div>
         ) : (
           <div className="table-wrap">
-            <table className="tbl">
+            <table className="tbl cards posts-tbl">
               <thead>
                 <tr><th>{t.account.post}</th><th>{t.posts.targets}</th><th>{t.account.status}</th><th>{t.posts.when}</th><th>{t.posts.author}</th></tr>
               </thead>
@@ -77,9 +77,11 @@ export default function Posts() {
                   {rows.map((p, i) => {
                     const accs = p.target_account_ids.map((a) => store.accountById.get(a)).filter(Boolean)
                     const author = p.created_by ? store.adminById.get(p.created_by) : undefined
+                    const fmt = igFormat(p, accs.map((a) => a!.platform))
+                    const ended = fmt === 'story' && p.status === 'published' && storyEnded(p)
                     return (
-                      <motion.tr key={p.id} className="click" onClick={() => nav(`/post/${p.id}`)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.02 }}>
-                        <td><span className="post-cell"><Thumb media={p.media} kind={p.media_kind} /><span className="ellipsis">{p.caption || '—'}</span></span></td>
+                      <motion.tr key={p.id} className={`click${ended ? ' story-ended' : ''}`} onClick={() => nav(`/post/${p.id}`)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.02 }}>
+                        <td><span className="post-cell"><Thumb media={p.media} kind={p.media_kind} /><FormatBadge format={fmt} /><span className="ellipsis">{p.caption || (fmt === 'story' ? <span className="muted">{t.posts.storyNoText}</span> : '—')}</span></span></td>
                         <td>
                           <span className="hstack" style={{ gap: 4, flexWrap: 'nowrap' }}>
                             {accs.slice(0, 5).map((a) => <Plat key={a!.id} platform={a!.platform} />)}
@@ -87,9 +89,9 @@ export default function Posts() {
                             {accs.length > 5 && <span className="muted small">+{accs.length - 5}</span>}
                           </span>
                         </td>
-                        <td><StatusPill status={p.status} /></td>
+                        <td>{ended ? <span className="pill st st-draft"><span className="d" />{t.posts.storyEnded}</span> : <StatusPill status={p.status} />}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>{p.published_at ? dateTime(p.published_at) : p.scheduled_at ? dateTime(p.scheduled_at) : <span className="muted">{t.posts.now}</span>}</td>
-                        <td className="muted" style={{ whiteSpace: 'nowrap' }}>{p.external ? 'Escendo' : author?.display_name || author?.email?.split('@')[0] || '—'}</td>
+                        <td className="muted hide-cards" style={{ whiteSpace: 'nowrap' }}>{p.external ? 'Escendo' : author?.display_name || author?.email?.split('@')[0] || '—'}</td>
                       </motion.tr>
                     )
                   })}

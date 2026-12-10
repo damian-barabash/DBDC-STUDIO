@@ -5,13 +5,14 @@ import { supabase } from '../lib/supabase'
 import { aiCall, ApiError } from '../lib/api'
 import { useI18n } from '../i18n'
 import { useStore } from '../lib/store'
-import { CAPTION_LIMITS, PLATFORMS, type AiReview, type MediaItem, type Platform, type Post, type TiktokOptions } from '../lib/types'
+import { CAPTION_LIMITS, PLATFORMS, type AiReview, type MediaItem, type Platform, type Post, type TiktokOptions, type ReelCover } from '../lib/types'
 import { MAX_PHOTOS, MAX_VIDEO, isImage, isVideo, kindOf, makeExtras, mediaPath, signedUrl, toJpeg, uploadWithProgress, videoMeta } from '../lib/media'
 import { heatmap, nextBestSlot, toLocalInput } from '../lib/metrics'
 import { ScoreRing } from '../components/Charts'
 import { I, Plat } from '../components/Icons'
 import { Segmented, Switch, stagger, useToast } from '../components/ui'
 import { usePin } from '../components/Pin'
+import { CoverPicker } from '../components/CoverPicker'
 import { errText } from '../components/Shell'
 import { loadTargets } from './Dashboard'
 
@@ -44,6 +45,7 @@ export default function Compose() {
   })
   const [igType, setIgType] = useState<'reel' | 'story'>('reel')
   const [firstComment, setFirstComment] = useState('')
+  const [cover, setCover] = useState<ReelCover | null>(null)
   const [tt, setTt] = useState<TiktokOptions>({ allow_comment: true, allow_duet: true, allow_stitch: true, ai_generated: false })
   const [review, setReview] = useState<AiReview | null>(null)
   const [reviewCached, setReviewCached] = useState(false)
@@ -68,6 +70,7 @@ export default function Compose() {
       if (p.scheduled_at) { setMode('schedule'); setWhen(toLocalInput(new Date(p.scheduled_at))) }
       setIgType(p.options?.instagram_type ?? 'reel')
       setFirstComment(p.options?.first_comment ?? '')
+      setCover(p.options?.cover ?? null)
       if (p.options?.tiktok) setTt((x) => ({ ...x, ...p.options.tiktok }))
       setReview(p.ai_review)
       const urls = await Promise.all(p.media.map((m) => signedUrl(m.path)))
@@ -86,7 +89,9 @@ export default function Compose() {
   }, [accIds, groupIds, store.visibleAccounts])
   const platforms = [...new Set(effective.map((a) => a.platform as Platform))]
   const zTiktok = effective.some((a) => a.platform === 'tiktok' && a.provider === 'zernio')
-  const media: MediaItem[] = tiles.map(({ key: _k, src: _s, progress: _p, compress: _c, ...m }) => m)
+  // выбранная обложка Reels становится и превью видео в VULYK
+  const media: MediaItem[] = tiles.map(({ key: _k, src: _s, progress: _p, compress: _c, ...m }) =>
+    m.kind === 'video' && cover?.path && igType === 'reel' ? { ...m, poster: cover.path } : m)
   const mk = kindOf(media)
   const uploading = tiles.some((x) => x.progress !== null || x.compress != null)
 
@@ -186,7 +191,7 @@ export default function Compose() {
     const row = {
       caption, account_captions: accountCaptions, media, media_kind: mk,
       target_account_ids: accIds, target_group_ids: groupIds,
-      options: { ...(platforms.includes('instagram') && mk === 'video' ? { instagram_type: igType } : {}), ...(zTiktok ? { tiktok: tt } : {}), ...(firstComment.trim() ? { first_comment: firstComment.trim() } : {}) },
+      options: { ...(platforms.includes('instagram') && mk === 'video' ? { instagram_type: igType } : {}), ...(zTiktok ? { tiktok: tt } : {}), ...(firstComment.trim() ? { first_comment: firstComment.trim() } : {}), ...(platforms.includes('instagram') && mk === 'video' && igType === 'reel' && cover ? { cover } : {}) },
       scheduled_at: mode === 'schedule' ? new Date(when).toISOString() : null,
       ai_review: review, status,
     }
@@ -255,8 +260,16 @@ export default function Compose() {
                     <motion.div key={x.key} className="media-tile" layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}>
                       {x.kind === 'video' ? <video src={x.src} muted playsInline preload="metadata" /> : <img src={x.src} alt="" />}
                       {tiles.length > 1 && <span className="idx">{i + 1}</span>}
-                      {x.progress !== null ? <><span className="prog-label">{fill(t.compose.uploading, { p: x.progress })}</span><span className="prog" style={{ width: `${x.progress}%` }} /></>
-                        : x.compress != null && <><span className="prog-label">{fill(t.compose.compressing, { p: x.compress })}</span><span className="prog" style={{ width: `${x.compress}%` }} /></>}
+                      {(x.progress !== null || x.compress != null) && (() => {
+                        const up = x.progress !== null
+                        const p = Math.max(0, Math.min(100, Math.round((up ? x.progress : x.compress) ?? 0)))
+                        return (
+                          <span className="tile-busy" aria-live="polite" aria-label={fill(up ? t.compose.uploading : t.compose.compressing, { p })}>
+                            <span className="ring" style={{ ['--p' as string]: p }}><b>{p}<small>%</small></b></span>
+                            <span className="lbl">{up ? t.compose.uploadingShort : t.compose.compressingShort}</span>
+                          </span>
+                        )
+                      })()}
                       <button className="rm" onClick={() => removeTile(x.key)} aria-label={t.common.delete}><I.x /></button>
                     </motion.div>
                   ))}
@@ -431,6 +444,11 @@ export default function Compose() {
                 <div className="field" style={{ marginBottom: 12 }}>
                   <span>{t.compose.igType}</span>
                   <Segmented id="ig" value={igType} onChange={setIgType} options={[{ value: 'reel', label: t.compose.reel }, { value: 'story', label: t.compose.story }]} />
+                </div>
+              )}
+              {platforms.includes('instagram') && mk === 'video' && igType === 'reel' && tiles[0]?.src && tiles[0].progress === null && (
+                <div style={{ marginBottom: 12 }}>
+                  <CoverPicker videoSrc={tiles[0].src} uid={store.me.id} value={cover} onChange={setCover} />
                 </div>
               )}
               <label className="field">
