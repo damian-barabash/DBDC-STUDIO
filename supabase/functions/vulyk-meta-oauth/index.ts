@@ -44,8 +44,8 @@ Deno.serve(async (req) => {
     return back(st.return_url, { meta: 'ok', n: String(res.length), added: String(res.filter((r) => r.isNew).length) })
   } catch (e) {
     console.error('oauth finish', e)
-    const msg = String((e as any)?.extra?.message ?? (e as Error)?.message ?? e).slice(0, 200)
-    await db.from('audit_log').insert({ actor: st.admin_id, actor_email: st.admin_email, action: 'account.connect_failed', entity: 'accounts', details: { via: st.kind, reason: msg } })
-    return back(st.return_url, { meta: 'error', reason: msg })
+    const full = String((e as any)?.extra?.message ?? (e as Error)?.message ?? e).slice(0, 1000)
+    await db.from('audit_log').insert({ actor: st.admin_id, actor_email: st.admin_email, action: 'account.connect_failed', entity: 'accounts', details: { via: st.kind, reason: full } })
+    return back(st.return_url, { meta: 'error', reason: full.slice(0, 200) })
   }
 })

@@ -338,7 +338,7 @@ export const en: Dict = {
     metaTitle: 'Facebook, Instagram and Threads',
     metaText: 'Through our own Meta app (VULYK DBDC): publishing, analytics, comments and direct messages in one place. No passwords are shared; you sign in on Meta’s pages.',
     metaIgTitle: 'Instagram',
-    metaIgText: 'Sign in directly with Instagram — no Facebook page needed. The account must be professional (Creator or Business).',
+    metaIgText: 'Sign in with Instagram (or Facebook) — no page needed. Pick the business portfolio and the account. It must be a professional account (Creator or Business).',
     metaIgBtn: 'Connect Instagram',
     metaFbTitle: 'Facebook pages',
     metaFbText: 'Only if you need Facebook pages. An Instagram account linked to a page connects along with it.',

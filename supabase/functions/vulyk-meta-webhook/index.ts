@@ -7,7 +7,7 @@ import { callFor, lookupContact, metaTime, saveInbox, tokenFor, type InboxRow } 
 const enc = new TextEncoder()
 
 async function validSignature(raw: string, header: string | null): Promise<boolean> {
-  const secrets = [Deno.env.get('META_APP_SECRET'), Deno.env.get('INSTAGRAM_APP_SECRET'), Deno.env.get('THREADS_APP_SECRET')].filter(Boolean) as string[]
+  const secrets = [Deno.env.get('META_APP_SECRET'), Deno.env.get('THREADS_APP_SECRET')].filter(Boolean) as string[]
   if (!header?.startsWith('sha256=') || !secrets.length) return false
   const sig = header.slice(7)
   for (const s of secrets) {
@@ -114,7 +114,13 @@ async function handleThreads(db: SupabaseClient, ev: any): Promise<InboxRow[]> {
   if (field === 'delete') { await db.from('inbox_items').update({ deleted: true }).eq('platform', 'threads').eq('ext_id', String(val.id)); return [] }
   if (field !== 'replies' && field !== 'mentions') return []
   const owner = val.root_post?.owner_id ?? (field === 'mentions' ? ev.target_id : null)
-  const acc = owner ? await accountBy(db, 'threads', String(owner)) : null
+  let acc = owner ? await accountBy(db, 'threads', String(owner)) : null
+  // у Threads бывает два разных id одного пользователя — запасной поиск по имени владельца поста
+  const ownerName = val.root_post?.username ?? null
+  if (!acc && ownerName) {
+    const { data } = await db.from('accounts').select('id,escendo_id,platform,handle,meta').eq('provider', 'meta').eq('platform', 'threads').eq('handle', ownerName).neq('status', 'disconnected').maybeSingle()
+    acc = data as Acc | null
+  }
   if (!acc) return []
   const root = val.root_post?.id ?? val.id
   const info = await postInfo(db, acc.id, root)

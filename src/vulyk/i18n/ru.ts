@@ -337,7 +337,7 @@ export const ru = {
     metaTitle: 'Facebook, Instagram и Threads',
     metaText: 'Через своё приложение Meta (VULYK DBDC): публикация, статистика, комментарии и личные сообщения — всё в одном месте. Пароли не передаются, вход — на страницах Meta.',
     metaIgTitle: 'Instagram',
-    metaIgText: 'Вход прямо через Instagram — Facebook-страница не нужна. Аккаунт должен быть профессиональным (Автор или Бизнес).',
+    metaIgText: 'Вход через Instagram (или Facebook) — страница не нужна. Выберите бизнес-портфолио и аккаунт. Аккаунт должен быть профессиональным (Автор или Бизнес).',
     metaIgBtn: 'Подключить Instagram',
     metaFbTitle: 'Facebook-страницы',
     metaFbText: 'Только если нужны Facebook-страницы. Instagram, привязанный к странице, подключится вместе с ней.',

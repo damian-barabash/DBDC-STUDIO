@@ -338,7 +338,7 @@ export const pl: Dict = {
     metaTitle: 'Facebook, Instagram i Threads',
     metaText: 'Przez własną aplikację Meta (VULYK DBDC): publikacja, statystyki, komentarze i wiadomości prywatne w jednym miejscu. Hasła nie są przekazywane, logowanie na stronach Meta.',
     metaIgTitle: 'Instagram',
-    metaIgText: 'Logowanie bezpośrednio przez Instagram — strona na Facebooku nie jest potrzebna. Konto musi być profesjonalne (Twórca lub Firma).',
+    metaIgText: 'Logowanie przez Instagram (lub Facebooka) — strona nie jest potrzebna. Wybierz portfolio biznesowe i konto. Konto musi być profesjonalne (Twórca lub Firma).',
     metaIgBtn: 'Połącz Instagram',
     metaFbTitle: 'Strony na Facebooku',
     metaFbText: 'Tylko jeśli potrzebujesz stron na Facebooku. Instagram powiązany ze stroną połączy się razem z nią.',

@@ -338,7 +338,7 @@ export const uk: Dict = {
     metaTitle: 'Facebook, Instagram і Threads',
     metaText: 'Через власний застосунок Meta (VULYK DBDC): публікація, статистика, коментарі та особисті повідомлення — все в одному місці. Паролі не передаються, вхід — на сторінках Meta.',
     metaIgTitle: 'Instagram',
-    metaIgText: 'Вхід напряму через Instagram — Facebook-сторінка не потрібна. Акаунт має бути професійним (Автор або Бізнес).',
+    metaIgText: 'Вхід через Instagram (або Facebook) — сторінка не потрібна. Оберіть бізнес-портфоліо та акаунт. Акаунт має бути професійним (Автор або Бізнес).',
     metaIgBtn: 'Підключити Instagram',
     metaFbTitle: 'Facebook-сторінки',
     metaFbText: 'Лише якщо потрібні Facebook-сторінки. Instagram, прив\'язаний до сторінки, підключиться разом із нею.',

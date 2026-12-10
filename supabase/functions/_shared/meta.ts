@@ -1,14 +1,13 @@
-// Своё Meta-приложение VULYK DBDC: Facebook-страницы, Instagram (через страницу или напрямую — вход через Instagram) и Threads.
-// Секреты: META_APP_ID/SECRET, INSTAGRAM_APP_ID/SECRET, THREADS_APP_ID/SECRET, VULYK_TOKEN_KEY (шифрование токенов).
-// Instagram, подключённый напрямую (meta.kind = 'ig_login'), ходит в graph.instagram.com, без Facebook-страницы.
+// Своё Meta-приложение VULYK DBDC: Facebook-страницы, Instagram (через страницу или «единый вход» без страницы) и Threads.
+// Секреты: META_APP_ID/SECRET, META_IG_CONFIG_ID (конфигурация «API setup with Unified login»), THREADS_APP_ID/SECRET, VULYK_TOKEN_KEY.
+// Instagram через единый вход (meta.kind = 'ig_unified'): токен системного пользователя бизнеса, запросы — graph.facebook.com/{ig-id}.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { HttpError } from './vulyk.ts'
 import { recomputePostStatus } from './zernio.ts'
 
-export const GRAPH_V = 'v28.0'
+export const GRAPH_V = 'v27.0' // v28.0: oauth/access_token отвечает «unknown error» (проверено 2026-12-10)
 export const FB = `https://graph.facebook.com/${GRAPH_V}`
 export const TH = 'https://graph.threads.net/v1.0'
-export const IG = `https://graph.instagram.com/${GRAPH_V}`
 export const OAUTH_REDIRECT = 'https://ynyhdcdfjgnkjzbjbfmx.supabase.co/functions/v1/vulyk-meta-oauth'
 
 export const FB_SCOPES = [
@@ -16,7 +15,6 @@ export const FB_SCOPES = [
   'pages_manage_engagement', 'pages_manage_metadata', 'read_insights', 'business_management', 'pages_messaging',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights', 'instagram_manage_messages',
 ]
-export const IG_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_comments', 'instagram_business_manage_messages', 'instagram_business_manage_insights']
 export const TH_SCOPES = ['threads_basic', 'threads_content_publish', 'threads_read_replies', 'threads_manage_replies', 'threads_manage_insights', 'threads_delete']
 
 const env = (k: string) => {
@@ -85,11 +83,10 @@ export async function graph<T = any>(base: string, path: string, opts: { method?
 }
 export const fb = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(FB, path, opts)
 export const th = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(TH, path, opts)
-export const ig = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(IG, path, opts)
 type Call = typeof fb
-/** Instagram: напрямую (вход через Instagram) → graph.instagram.com, через страницу → graph.facebook.com */
-export const igLogin = (acc: { platform: string; meta?: Record<string, any> | null }) => acc.platform === 'instagram' && acc.meta?.kind === 'ig_login'
-export const callFor = (acc: { platform: string; meta?: Record<string, any> | null }): Call => (acc.platform === 'threads' ? th : igLogin(acc) ? ig : fb)
+/** Instagram без Facebook-страницы (единый вход): сообщения и вебхуки — от id самого Instagram, а не страницы */
+export const igDirect = (acc: { platform: string; meta?: Record<string, any> | null }) => acc.platform === 'instagram' && acc.meta?.kind === 'ig_unified'
+export const callFor = (acc: { platform: string; meta?: Record<string, any> | null }): Call => (acc.platform === 'threads' ? th : fb)
 
 /* ───────────── Аккаунты и токены ───────────── */
 export type MetaAcc = { id: string; escendo_id: string; platform: string; handle: string; display_name?: string | null; meta: Record<string, any>; status?: string | null }
@@ -129,8 +126,9 @@ async function upsertMetaAccount(db: SupabaseClient, row: { escendo_id: string; 
 /* ───────────── OAuth ───────────── */
 export function authUrl(kind: 'facebook' | 'instagram' | 'threads', state: string) {
   if (kind === 'instagram') {
-    const q = new URLSearchParams({ client_id: env('INSTAGRAM_APP_ID'), redirect_uri: OAUTH_REDIRECT, state, response_type: 'code', scope: IG_SCOPES.join(','), enable_fb_login: '0', force_authentication: '1' })
-    return `https://www.instagram.com/oauth/authorize?${q}`
+    // единый вход: человек входит через Instagram или Facebook, выбирает бизнес-портфолио и аккаунт Instagram
+    const q = new URLSearchParams({ client_id: env('META_APP_ID'), config_id: env('META_IG_CONFIG_ID'), redirect_uri: OAUTH_REDIRECT, state, response_type: 'code', override_default_response_type: 'true', prompt: 'login' })
+    return `https://www.facebook.com/${GRAPH_V}/dialog/oauth?${q}`
   }
   if (kind === 'facebook') {
     const q = new URLSearchParams({ client_id: env('META_APP_ID'), redirect_uri: OAUTH_REDIRECT, state, response_type: 'code', scope: FB_SCOPES.join(',') })
@@ -191,26 +189,57 @@ export async function finishThreads(db: SupabaseClient, code: string, actorEmail
   return [{ platform: 'threads', handle: me.username, isNew: acc.isNew }]
 }
 
-/** Instagram напрямую: код → короткий токен → долгий (60 дней) → профиль; подписка на вебхуки аккаунта */
+/** Instagram через единый вход: код → токен системного пользователя бизнеса → выбранные аккаунты Instagram */
 export async function finishInstagram(db: SupabaseClient, code: string, actorEmail: string | null) {
-  const res = await fetch('https://api.instagram.com/oauth/access_token', {
-    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env('INSTAGRAM_APP_ID'), client_secret: env('INSTAGRAM_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: OAUTH_REDIRECT, code: code.replace(/#_$/, '') }),
+  // шаги подписаны, чтобы по ошибке было видно, где именно Meta отказала
+  const stage = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+    try { return await fn() } catch (e) {
+      if (e instanceof MetaError) throw new MetaError(e.mcode, `${name}: ${e.extra.message} (code ${e.mcode}${e.sub ? '/' + e.sub : ''})`, e.sub)
+      throw e
+    }
+  }
+  // обмен кода: без авто-повторов (код одноразовый), полный ответ Meta сохраняем для диагностики
+  const tries: string[] = []
+  const exchange = async (base: string, withRedirect: boolean) => {
+    const q = new URLSearchParams({ client_id: env('META_APP_ID'), client_secret: env('META_APP_SECRET'), code, ...(withRedirect ? { redirect_uri: OAUTH_REDIRECT } : {}) })
+    const res = await fetch(`${base}/oauth/access_token?${q}`)
+    const body: any = await res.json().catch(() => ({}))
+    if (res.ok && body.access_token) return body as { access_token: string; expires_in?: number }
+    const e = body.error ?? {}
+    tries.push(`${base.split('/').pop()}${withRedirect ? '+redirect' : ''}: ${e.message ?? res.status} [type ${e.type ?? '-'}, code ${e.code ?? '-'}/${e.error_subcode ?? '-'}, trace ${e.fbtrace_id ?? '-'}]`)
+    return null
+  }
+  let tok: { access_token: string; expires_in?: number } | null = null
+  for (const [base, red] of [[FB, true], [FB, false]] as const) {
+    tok = await exchange(base, red)
+    if (tok) break
+  }
+  if (!tok) throw new MetaError(1, `token: ${tries.join(' | ')}`.slice(0, 900))
+  const token = tok.access_token
+  const expires = tok.expires_in ? new Date(Date.now() + tok.expires_in * 1000).toISOString() : null
+  let business: string | null = null
+  try { business = (await fb<any>('/me', { token, params: { fields: 'client_business_id' } })).client_business_id ?? null } catch { /* не обязательно */ }
+  const list = await stage('accounts', async () => {
+    try { return await fb<any>('/me/assigned_instagram_accounts', { token, params: { fields: 'id,username' } }) } catch (e) {
+      console.warn('assigned_instagram_accounts v28 failed, retry v27', e instanceof MetaError ? e.extra.message : e)
+      return await graph<any>('https://graph.facebook.com/v27.0', '/me/assigned_instagram_accounts', { token })
+    }
   })
-  const raw: any = await res.json().catch(() => ({}))
-  const short = raw.data?.[0] ?? raw
-  if (!res.ok || !short.access_token) throw new MetaError(raw.code ?? raw.error?.code ?? res.status, raw.error_message ?? raw.error?.message ?? `HTTP ${res.status}`)
-  const long = await graph<{ access_token: string; expires_in: number }>('https://graph.instagram.com', '/access_token', { params: { grant_type: 'ig_exchange_token', client_secret: env('INSTAGRAM_APP_SECRET'), access_token: short.access_token } })
-  const me = await ig<any>('/me', { token: long.access_token, params: { fields: 'user_id,username,name,profile_picture_url,followers_count,account_type' } })
-  const igId = String(me.user_id ?? me.id)
-  const acc = await upsertMetaAccount(db, {
-    escendo_id: igId, platform: 'instagram', handle: me.username, display_name: me.name || me.username,
-    avatar_url: me.profile_picture_url ?? null, followers: me.followers_count ?? null, meta: { kind: 'ig_login', account_type: me.account_type ?? null },
-  }, actorEmail)
-  await saveToken(db, acc.id, long.access_token, new Date(Date.now() + (long.expires_in ?? 5184000) * 1000).toISOString())
-  // без подписки Meta не шлёт вебхуки по этому аккаунту (комментарии, сообщения, упоминания)
-  try { await ig('/me/subscribed_apps', { method: 'POST', token: long.access_token, params: { subscribed_fields: 'comments,messages,mentions' } }) } catch (e) { console.error('ig subscribed_apps', e) }
-  return [{ platform: 'instagram', handle: me.username, isNew: acc.isNew }]
+  if (!(list.data ?? []).length) throw new HttpError(400, 'meta_error', { message: 'no Instagram account selected' })
+  const out: { platform: string; handle: string; isNew: boolean }[] = []
+  for (const x of list.data) {
+    let p: any = { username: x.username }
+    try { p = await fb<any>(`/${x.id}`, { token, params: { fields: 'username,name,profile_picture_url,followers_count' } }) } catch (e) { console.warn('ig profile', e) }
+    const acc = await upsertMetaAccount(db, {
+      escendo_id: String(x.id), platform: 'instagram', handle: p.username ?? x.username, display_name: p.name || p.username || x.username,
+      avatar_url: p.profile_picture_url ?? null, followers: p.followers_count ?? null, meta: { kind: 'ig_unified', business_id: business },
+    }, actorEmail)
+    await saveToken(db, acc.id, token, expires)
+    // без подписки Meta не шлёт вебхуки по этому аккаунту
+    try { await fb(`/${x.id}/subscribed_apps`, { method: 'POST', token, params: { subscribed_fields: 'messages,comments,mentions' } }) } catch (e) { console.error('ig subscribed_apps', x.id, e) }
+    out.push({ platform: 'instagram', handle: p.username ?? x.username, isNew: acc.isNew })
+  }
+  return out
 }
 
 async function threadsFollowers(uid: string, token: string): Promise<number | null> {
@@ -225,7 +254,7 @@ export async function disconnectMeta(db: SupabaseClient, acc: MetaAcc) {
   try {
     const token = await tokenFor(db, acc.id)
     if (acc.platform === 'facebook') await fb(`/${acc.escendo_id}/subscribed_apps`, { method: 'DELETE', token })
-    else if (igLogin(acc)) await ig('/me/subscribed_apps', { method: 'DELETE', token })
+    else if (igDirect(acc)) await fb(`/${acc.escendo_id}/subscribed_apps`, { method: 'DELETE', token })
   } catch (e) { console.error('disconnect', e) }
   await db.from('account_tokens').delete().eq('account_id', acc.id)
   await db.from('accounts').update({ status: 'disconnected' }).eq('id', acc.id)
@@ -245,9 +274,7 @@ export async function syncMetaAccounts(db: SupabaseClient) {
         const p = await fb<any>(`/${a.escendo_id}`, { token, params: { fields: 'name,username,followers_count,fan_count,picture.type(large){url}' } })
         patch = { handle: p.username || p.name, display_name: p.name, followers: p.followers_count ?? p.fan_count ?? null, avatar_url: p.picture?.data?.url ?? null }
       } else if (a.platform === 'instagram') {
-        if (igLogin(a)) await refreshLongToken(db, a)
-        const t2 = igLogin(a) ? await tokenFor(db, a.id) : token
-        const p = await callFor(a)<any>(igLogin(a) ? '/me' : `/${a.escendo_id}`, { token: t2, params: { fields: 'username,name,followers_count,profile_picture_url' } })
+        const p = await fb<any>(`/${a.escendo_id}`, { token, params: { fields: 'username,name,followers_count,profile_picture_url' } })
         patch = { handle: p.username, display_name: p.name ?? p.username, followers: p.followers_count ?? null, avatar_url: p.profile_picture_url ?? null }
       } else if (a.platform === 'threads') {
         await refreshLongToken(db, a)
@@ -267,15 +294,14 @@ export async function syncMetaAccounts(db: SupabaseClient) {
   return n
 }
 
-/** Долгие токены Threads и Instagram (вход через Instagram) живут 60 дней: продлеваем, когда осталось меньше 20 */
+/** Долгий токен Threads живёт 60 дней: продлеваем, когда осталось меньше 20 */
 async function refreshLongToken(db: SupabaseClient, a: MetaAcc) {
   const { data } = await db.from('account_tokens').select('token_enc,expires_at,refreshed_at').eq('account_id', a.id).maybeSingle()
   if (!data?.expires_at) return
   const left = new Date(data.expires_at).getTime() - Date.now()
   const age = Date.now() - new Date(data.refreshed_at).getTime()
   if (left > 20 * 864e5 || age < 864e5) return
-  const isTh = a.platform === 'threads'
-  const r = await graph<{ access_token: string; expires_in: number }>(isTh ? 'https://graph.threads.net' : 'https://graph.instagram.com', '/refresh_access_token', { params: { grant_type: isTh ? 'th_refresh_token' : 'ig_refresh_token', access_token: await decrypt(data.token_enc) } })
+  const r = await graph<{ access_token: string; expires_in: number }>('https://graph.threads.net', '/refresh_access_token', { params: { grant_type: 'th_refresh_token', access_token: await decrypt(data.token_enc) } })
   await saveToken(db, a.id, r.access_token, new Date(Date.now() + (r.expires_in ?? 5184000) * 1000).toISOString())
 }
 
@@ -695,7 +721,7 @@ async function pollInstagram(db: SupabaseClient, a: MetaAcc, token: string) {
       for (const r of c.replies?.data ?? []) add(r, c.id)
     }
   }
-  if (igLogin(a)) rows.push(...(await pollConversations(a, token, ig, 'instagram', call)))
+  if (igDirect(a)) rows.push(...(await pollConversations(a, token, ig, 'instagram')))
   else if (a.meta?.page_id) rows.push(...(await pollConversations(a, token, a.meta.page_id, 'instagram')))
   return saveInbox(db, rows)
 }
@@ -766,7 +792,7 @@ export async function sendReply(db: SupabaseClient, item: any, text: string, act
   if (item.kind === 'dm') {
     if (acc.platform === 'threads') throw new HttpError(400, 'unsupported_platform')
     const other = String(item.thread_key).replace(/^dm:/, '')
-    const pageId = acc.platform === 'instagram' && !igLogin(acc) ? acc.meta?.page_id : acc.escendo_id
+    const pageId = acc.platform === 'instagram' && !igDirect(acc) ? acc.meta?.page_id : acc.escendo_id
     const r = await callFor(acc)<{ message_id: string }>(`/${pageId}/messages`, { method: 'POST', token, params: { recipient: JSON.stringify({ id: other }), message: JSON.stringify({ text }), messaging_type: 'RESPONSE' } })
     newId = r.message_id
   } else {
