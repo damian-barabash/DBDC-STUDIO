@@ -1,7 +1,7 @@
-// Возврат после входа через Facebook или Threads. Сюда Meta присылает ?code&state (или ?error).
+// Возврат после входа через Facebook, Instagram или Threads. Сюда Meta присылает ?code&state (или ?error).
 // Ссылку на вход выдаёт vulyk-admin (connect_account, с PIN) — она же создаёт одноразовый state.
 import { admin } from '../_shared/vulyk.ts'
-import { finishFacebook, finishThreads, pollInbox } from '../_shared/meta.ts'
+import { finishFacebook, finishInstagram, finishThreads, pollInbox } from '../_shared/meta.ts'
 
 const FALLBACK = 'https://dbdcstudio.pl/vulyk/'
 
@@ -34,7 +34,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const res = st.kind === 'threads' ? await finishThreads(db, code, st.admin_email) : await finishFacebook(db, code, st.admin_email)
+    const res = st.kind === 'threads' ? await finishThreads(db, code, st.admin_email)
+      : st.kind === 'instagram' ? await finishInstagram(db, code, st.admin_email)
+      : await finishFacebook(db, code, st.admin_email)
     await db.from('audit_log').insert({ actor: st.admin_id, actor_email: st.admin_email, action: 'account.connect_finished', entity: 'accounts', details: { via: st.kind, accounts: res.map((r) => `${r.platform}:${r.handle}`) } })
     // первые комментарии и сообщения подтягиваем в фоне, чтобы инбокс не был пустым
     // @ts-ignore EdgeRuntime есть в Supabase Edge Functions

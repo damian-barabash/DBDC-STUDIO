@@ -1,5 +1,6 @@
-// Своё Meta-приложение VULYK DBDC: Facebook-страницы, Instagram (через страницу) и Threads.
-// Секреты: META_APP_ID/SECRET, THREADS_APP_ID/SECRET, VULYK_TOKEN_KEY (шифрование токенов).
+// Своё Meta-приложение VULYK DBDC: Facebook-страницы, Instagram (через страницу или напрямую — вход через Instagram) и Threads.
+// Секреты: META_APP_ID/SECRET, INSTAGRAM_APP_ID/SECRET, THREADS_APP_ID/SECRET, VULYK_TOKEN_KEY (шифрование токенов).
+// Instagram, подключённый напрямую (meta.kind = 'ig_login'), ходит в graph.instagram.com, без Facebook-страницы.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { HttpError } from './vulyk.ts'
 import { recomputePostStatus } from './zernio.ts'
@@ -7,6 +8,7 @@ import { recomputePostStatus } from './zernio.ts'
 export const GRAPH_V = 'v28.0'
 export const FB = `https://graph.facebook.com/${GRAPH_V}`
 export const TH = 'https://graph.threads.net/v1.0'
+export const IG = `https://graph.instagram.com/${GRAPH_V}`
 export const OAUTH_REDIRECT = 'https://ynyhdcdfjgnkjzbjbfmx.supabase.co/functions/v1/vulyk-meta-oauth'
 
 export const FB_SCOPES = [
@@ -14,6 +16,7 @@ export const FB_SCOPES = [
   'pages_manage_engagement', 'pages_manage_metadata', 'read_insights', 'business_management', 'pages_messaging',
   'instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'instagram_manage_insights', 'instagram_manage_messages',
 ]
+export const IG_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_comments', 'instagram_business_manage_messages', 'instagram_business_manage_insights']
 export const TH_SCOPES = ['threads_basic', 'threads_content_publish', 'threads_read_replies', 'threads_manage_replies', 'threads_manage_insights', 'threads_delete']
 
 const env = (k: string) => {
@@ -82,6 +85,11 @@ export async function graph<T = any>(base: string, path: string, opts: { method?
 }
 export const fb = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(FB, path, opts)
 export const th = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(TH, path, opts)
+export const ig = <T = any>(path: string, opts: { method?: string; token?: string; params?: Params } = {}) => graph<T>(IG, path, opts)
+type Call = typeof fb
+/** Instagram: напрямую (вход через Instagram) → graph.instagram.com, через страницу → graph.facebook.com */
+export const igLogin = (acc: { platform: string; meta?: Record<string, any> | null }) => acc.platform === 'instagram' && acc.meta?.kind === 'ig_login'
+export const callFor = (acc: { platform: string; meta?: Record<string, any> | null }): Call => (acc.platform === 'threads' ? th : igLogin(acc) ? ig : fb)
 
 /* ───────────── Аккаунты и токены ───────────── */
 export type MetaAcc = { id: string; escendo_id: string; platform: string; handle: string; display_name?: string | null; meta: Record<string, any>; status?: string | null }
@@ -119,7 +127,11 @@ async function upsertMetaAccount(db: SupabaseClient, row: { escendo_id: string; 
 }
 
 /* ───────────── OAuth ───────────── */
-export function authUrl(kind: 'facebook' | 'threads', state: string) {
+export function authUrl(kind: 'facebook' | 'instagram' | 'threads', state: string) {
+  if (kind === 'instagram') {
+    const q = new URLSearchParams({ client_id: env('INSTAGRAM_APP_ID'), redirect_uri: OAUTH_REDIRECT, state, response_type: 'code', scope: IG_SCOPES.join(','), enable_fb_login: '0', force_authentication: '1' })
+    return `https://www.instagram.com/oauth/authorize?${q}`
+  }
   if (kind === 'facebook') {
     const q = new URLSearchParams({ client_id: env('META_APP_ID'), redirect_uri: OAUTH_REDIRECT, state, response_type: 'code', scope: FB_SCOPES.join(',') })
     return `https://www.facebook.com/${GRAPH_V}/dialog/oauth?${q}`
@@ -179,6 +191,28 @@ export async function finishThreads(db: SupabaseClient, code: string, actorEmail
   return [{ platform: 'threads', handle: me.username, isNew: acc.isNew }]
 }
 
+/** Instagram напрямую: код → короткий токен → долгий (60 дней) → профиль; подписка на вебхуки аккаунта */
+export async function finishInstagram(db: SupabaseClient, code: string, actorEmail: string | null) {
+  const res = await fetch('https://api.instagram.com/oauth/access_token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env('INSTAGRAM_APP_ID'), client_secret: env('INSTAGRAM_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: OAUTH_REDIRECT, code: code.replace(/#_$/, '') }),
+  })
+  const raw: any = await res.json().catch(() => ({}))
+  const short = raw.data?.[0] ?? raw
+  if (!res.ok || !short.access_token) throw new MetaError(raw.code ?? raw.error?.code ?? res.status, raw.error_message ?? raw.error?.message ?? `HTTP ${res.status}`)
+  const long = await graph<{ access_token: string; expires_in: number }>('https://graph.instagram.com', '/access_token', { params: { grant_type: 'ig_exchange_token', client_secret: env('INSTAGRAM_APP_SECRET'), access_token: short.access_token } })
+  const me = await ig<any>('/me', { token: long.access_token, params: { fields: 'user_id,username,name,profile_picture_url,followers_count,account_type' } })
+  const igId = String(me.user_id ?? me.id)
+  const acc = await upsertMetaAccount(db, {
+    escendo_id: igId, platform: 'instagram', handle: me.username, display_name: me.name || me.username,
+    avatar_url: me.profile_picture_url ?? null, followers: me.followers_count ?? null, meta: { kind: 'ig_login', account_type: me.account_type ?? null },
+  }, actorEmail)
+  await saveToken(db, acc.id, long.access_token, new Date(Date.now() + (long.expires_in ?? 5184000) * 1000).toISOString())
+  // без подписки Meta не шлёт вебхуки по этому аккаунту (комментарии, сообщения, упоминания)
+  try { await ig('/me/subscribed_apps', { method: 'POST', token: long.access_token, params: { subscribed_fields: 'comments,messages,mentions' } }) } catch (e) { console.error('ig subscribed_apps', e) }
+  return [{ platform: 'instagram', handle: me.username, isNew: acc.isNew }]
+}
+
 async function threadsFollowers(uid: string, token: string): Promise<number | null> {
   try {
     const r = await th<any>(`/${uid}/threads_insights`, { token, params: { metric: 'followers_count' } })
@@ -191,6 +225,7 @@ export async function disconnectMeta(db: SupabaseClient, acc: MetaAcc) {
   try {
     const token = await tokenFor(db, acc.id)
     if (acc.platform === 'facebook') await fb(`/${acc.escendo_id}/subscribed_apps`, { method: 'DELETE', token })
+    else if (igLogin(acc)) await ig('/me/subscribed_apps', { method: 'DELETE', token })
   } catch (e) { console.error('disconnect', e) }
   await db.from('account_tokens').delete().eq('account_id', acc.id)
   await db.from('accounts').update({ status: 'disconnected' }).eq('id', acc.id)
@@ -210,10 +245,12 @@ export async function syncMetaAccounts(db: SupabaseClient) {
         const p = await fb<any>(`/${a.escendo_id}`, { token, params: { fields: 'name,username,followers_count,fan_count,picture.type(large){url}' } })
         patch = { handle: p.username || p.name, display_name: p.name, followers: p.followers_count ?? p.fan_count ?? null, avatar_url: p.picture?.data?.url ?? null }
       } else if (a.platform === 'instagram') {
-        const p = await fb<any>(`/${a.escendo_id}`, { token, params: { fields: 'username,name,followers_count,profile_picture_url' } })
+        if (igLogin(a)) await refreshLongToken(db, a)
+        const t2 = igLogin(a) ? await tokenFor(db, a.id) : token
+        const p = await callFor(a)<any>(igLogin(a) ? '/me' : `/${a.escendo_id}`, { token: t2, params: { fields: 'username,name,followers_count,profile_picture_url' } })
         patch = { handle: p.username, display_name: p.name ?? p.username, followers: p.followers_count ?? null, avatar_url: p.profile_picture_url ?? null }
       } else if (a.platform === 'threads') {
-        await refreshThreadsToken(db, a)
+        await refreshLongToken(db, a)
         const t2 = await tokenFor(db, a.id)
         const p = await th<any>('/me', { token: t2, params: { fields: 'username,name,threads_profile_picture_url' } })
         patch = { handle: p.username, display_name: p.name || p.username, avatar_url: p.threads_profile_picture_url ?? null, followers: await threadsFollowers(a.escendo_id, t2) }
@@ -230,14 +267,15 @@ export async function syncMetaAccounts(db: SupabaseClient) {
   return n
 }
 
-/** Долгий токен Threads живёт 60 дней: продлеваем, когда осталось меньше 20 */
-async function refreshThreadsToken(db: SupabaseClient, a: MetaAcc) {
+/** Долгие токены Threads и Instagram (вход через Instagram) живут 60 дней: продлеваем, когда осталось меньше 20 */
+async function refreshLongToken(db: SupabaseClient, a: MetaAcc) {
   const { data } = await db.from('account_tokens').select('token_enc,expires_at,refreshed_at').eq('account_id', a.id).maybeSingle()
   if (!data?.expires_at) return
   const left = new Date(data.expires_at).getTime() - Date.now()
   const age = Date.now() - new Date(data.refreshed_at).getTime()
   if (left > 20 * 864e5 || age < 864e5) return
-  const r = await graph<{ access_token: string; expires_in: number }>('https://graph.threads.net', '/refresh_access_token', { params: { grant_type: 'th_refresh_token', access_token: await decrypt(data.token_enc) } })
+  const isTh = a.platform === 'threads'
+  const r = await graph<{ access_token: string; expires_in: number }>(isTh ? 'https://graph.threads.net' : 'https://graph.instagram.com', '/refresh_access_token', { params: { grant_type: isTh ? 'th_refresh_token' : 'ig_refresh_token', access_token: await decrypt(data.token_enc) } })
   await saveToken(db, a.id, r.access_token, new Date(Date.now() + (r.expires_in ?? 5184000) * 1000).toISOString())
 }
 
@@ -383,7 +421,7 @@ async function stepFacebook(db: SupabaseClient, post: any, acc: MetaAcc, token: 
 
 /** Instagram и Threads: контейнер → дождаться обработки → опубликовать */
 async function stepContainer(kind: 'ig' | 'threads', db: SupabaseClient, post: any, acc: MetaAcc, token: string, state: Record<string, any>): Promise<Step> {
-  const call = kind === 'ig' ? fb : th
+  const call = callFor(acc)
   const uid = acc.escendo_id
   const text = captionFor(post, acc)
   const isVideo = post.media_kind === 'video'
@@ -398,14 +436,14 @@ async function stepContainer(kind: 'ig' | 'threads', db: SupabaseClient, post: a
         const params: Params = m.kind === 'video'
           ? { media_type: story ? 'STORIES' : 'REELS', video_url: m.url, ...(story ? {} : { caption: text, share_to_feed: true }) }
           : { image_url: m.url, caption: text }
-        state.container = (await fb<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params })).id
+        state.container = (await call<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params })).id
       } else {
         const kids: string[] = state.children ?? []
         for (const m of media.slice(kids.length)) {
-          kids.push((await fb<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params: { image_url: m.url, is_carousel_item: true } })).id)
+          kids.push((await call<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params: { image_url: m.url, is_carousel_item: true } })).id)
           state.children = kids
         }
-        state.container = (await fb<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params: { media_type: 'CAROUSEL', children: kids.join(','), caption: text } })).id
+        state.container = (await call<{ id: string }>(`/${uid}/media`, { method: 'POST', token, params: { media_type: 'CAROUSEL', children: kids.join(','), caption: text } })).id
       }
     } else {
       if (!media.length) {
@@ -436,7 +474,7 @@ async function stepContainer(kind: 'ig' | 'threads', db: SupabaseClient, post: a
     return { state, waitMs: isVideo ? 30_000 : 4_000 }
   }
   const pub = kind === 'ig'
-    ? await fb<{ id: string }>(`/${uid}/media_publish`, { method: 'POST', token, params: { creation_id: state.container } })
+    ? await call<{ id: string }>(`/${uid}/media_publish`, { method: 'POST', token, params: { creation_id: state.container } })
     : await th<{ id: string }>(`/${uid}/threads_publish`, { method: 'POST', token, params: { creation_id: state.container } })
   let permalink: string | null = null
   try { permalink = (await call<any>(`/${pub.id}`, { token, params: { fields: 'permalink' } })).permalink ?? null } catch { /* stories без ссылки */ }
@@ -446,7 +484,7 @@ async function stepContainer(kind: 'ig' | 'threads', db: SupabaseClient, post: a
 async function firstComment(acc: MetaAcc, token: string, post: any, mediaId: string) {
   const text = String(post.options?.first_comment ?? '').trim()
   if (!text || post.options?.instagram_type === 'story') return
-  if (acc.platform === 'instagram') await fb(`/${mediaId}/comments`, { method: 'POST', token, params: { message: text } })
+  if (acc.platform === 'instagram') await callFor(acc)(`/${mediaId}/comments`, { method: 'POST', token, params: { message: text } })
   else if (acc.platform === 'facebook') await fb(`/${mediaId}/comments`, { method: 'POST', token, params: { message: text } })
   else if (acc.platform === 'threads') await threadsReply(acc.escendo_id, token, mediaId, text)
 }
@@ -492,13 +530,13 @@ export async function retryMetaTargets(db: SupabaseClient, postId: string) {
 }
 
 /* ───────────── Статистика опубликованного ───────────── */
-async function metricsFor(platform: string, id: string, token: string) {
+async function metricsFor(platform: string, id: string, token: string, call: Call = fb) {
   const out: { views: number | null; likes: number | null; comments: number | null; shares: number | null } = { views: null, likes: null, comments: null, shares: null }
   if (platform === 'instagram') {
-    const m = await fb<any>(`/${id}`, { token, params: { fields: 'like_count,comments_count' } })
+    const m = await call<any>(`/${id}`, { token, params: { fields: 'like_count,comments_count' } })
     out.likes = m.like_count ?? null; out.comments = m.comments_count ?? null
     try {
-      const ins = await fb<any>(`/${id}/insights`, { token, params: { metric: 'views,shares' } })
+      const ins = await call<any>(`/${id}/insights`, { token, params: { metric: 'views,shares' } })
       for (const d of ins.data ?? []) { const v = d.values?.[0]?.value ?? d.total_value?.value; if (d.name === 'views') out.views = v; if (d.name === 'shares') out.shares = v }
     } catch { /* у некоторых типов метрик нет */ }
   } else if (platform === 'facebook') {
@@ -525,11 +563,15 @@ export async function syncMetaMetrics(db: SupabaseClient) {
   const { data: tg } = await db.from('post_targets').select('id,account_id,platform,ext_target_id,views,likes').not('ext_state', 'is', null)
     .eq('status', 'published').gte('published_at', since).not('ext_target_id', 'is', null).limit(300)
   const tokens = new Map<string, string>()
+  const ids = [...new Set((tg ?? []).map((t) => t.account_id))]
+  const { data: accs } = ids.length ? await db.from('accounts').select('id,platform,meta').in('id', ids) : { data: [] }
+  const accMap = new Map((accs ?? []).map((a: any) => [a.id, a]))
   let n = 0
   for (const t of tg ?? []) {
     try {
       if (!tokens.has(t.account_id)) tokens.set(t.account_id, await tokenFor(db, t.account_id))
-      const m = await metricsFor(t.platform, t.ext_target_id!, tokens.get(t.account_id)!)
+      const a = accMap.get(t.account_id)
+      const m = await metricsFor(t.platform, t.ext_target_id!, tokens.get(t.account_id)!, a ? callFor(a) : fb)
       await db.from('post_targets').update({ ...m, stats_at: nowIso() }).eq('id', t.id)
       if (m.views != null && (m.views !== t.views || m.likes !== t.likes)) {
         await db.from('metric_snapshots').insert({ target_id: t.id, ...m })
@@ -637,12 +679,13 @@ async function pollFacebook(db: SupabaseClient, a: MetaAcc, token: string) {
 async function pollInstagram(db: SupabaseClient, a: MetaAcc, token: string) {
   const ig = a.escendo_id
   const rows: InboxRow[] = []
-  const media = await fb<any>(`/${ig}/media`, { token, params: { fields: 'id,caption,permalink,timestamp,media_type,media_url,thumbnail_url,comments_count', limit: 15 } })
+  const call = callFor(a)
+  const media = await call<any>(`/${ig}/media`, { token, params: { fields: 'id,caption,permalink,timestamp,media_type,media_url,thumbnail_url,comments_count', limit: 15 } })
   for (const m of media.data ?? []) {
     await importExternal(db, a, { id: m.id, text: m.caption ?? null, permalink: m.permalink ?? null, at: ts(m.timestamp), kind: mk(m.media_type) })
     if (!m.comments_count) continue
     const base = { account_id: a.id, platform: 'instagram', kind: 'comment' as const, thread_key: `post:${m.id}`, post_ext_id: m.id, post_text: cut(m.caption), post_permalink: m.permalink ?? null, post_thumb: m.thumbnail_url ?? m.media_url ?? null }
-    const cs = await fb<any>(`/${m.id}/comments`, { token, params: { fields: 'id,text,timestamp,username,from{id,username},hidden,replies{id,text,timestamp,username,from{id,username},hidden}', limit: 50 } })
+    const cs = await call<any>(`/${m.id}/comments`, { token, params: { fields: 'id,text,timestamp,username,from{id,username},hidden,replies{id,text,timestamp,username,from{id,username},hidden}', limit: 50 } })
     const add = (c: any, parent: string | null) => rows.push({
       ...base, ext_id: c.id, parent_ext_id: parent, author_id: c.from?.id ?? null, author_name: c.username ?? c.from?.username ?? null,
       text: c.text ?? '', from_me: c.from?.id === ig || c.username === a.handle, hidden: !!c.hidden, created_at: ts(c.timestamp),
@@ -652,16 +695,17 @@ async function pollInstagram(db: SupabaseClient, a: MetaAcc, token: string) {
       for (const r of c.replies?.data ?? []) add(r, c.id)
     }
   }
-  if (a.meta?.page_id) rows.push(...(await pollConversations(a, token, a.meta.page_id, 'instagram')))
+  if (igLogin(a)) rows.push(...(await pollConversations(a, token, ig, 'instagram', call)))
+  else if (a.meta?.page_id) rows.push(...(await pollConversations(a, token, a.meta.page_id, 'instagram')))
   return saveInbox(db, rows)
 }
 
 /** Личные сообщения страницы (Messenger) или связанного Instagram */
-async function pollConversations(a: MetaAcc, token: string, pageId: string, platform: 'messenger' | 'instagram'): Promise<InboxRow[]> {
+async function pollConversations(a: MetaAcc, token: string, pageId: string, platform: 'messenger' | 'instagram', call: Call = fb): Promise<InboxRow[]> {
   const rows: InboxRow[] = []
   let conv: any
   try {
-    conv = await fb<any>(`/${pageId}/conversations`, { token, params: { platform, fields: 'id,updated_time,participants,messages.limit(20){id,message,from,to,created_time,attachments{image_data,video_data,file_url,name}}', limit: 20 } })
+    conv = await call<any>(`/${pageId}/conversations`, { token, params: { platform, fields: 'id,updated_time,participants,messages.limit(20){id,message,from,to,created_time,attachments{image_data,video_data,file_url,name}}', limit: 20 } })
   } catch (e) {
     // нет прав на сообщения — инбокс работает только с комментариями
     if (e instanceof MetaError && !e.tokenDead) { console.warn('conversations', platform, e.extra.message); return rows }
@@ -706,9 +750,9 @@ async function pollThreads(db: SupabaseClient, a: MetaAcc, token: string) {
 }
 
 /** Имя и аватар собеседника в личке (вебхук даёт только id) */
-export async function lookupContact(platform: string, id: string, token: string): Promise<{ name: string | null; avatar: string | null }> {
+export async function lookupContact(platform: string, id: string, token: string, call: Call = fb): Promise<{ name: string | null; avatar: string | null }> {
   try {
-    const p = await fb<any>(`/${id}`, { token, params: { fields: platform === 'instagram' ? 'name,username,profile_pic' : 'name,first_name,last_name,profile_pic' } })
+    const p = await call<any>(`/${id}`, { token, params: { fields: platform === 'instagram' ? 'name,username,profile_pic' : 'name,first_name,last_name,profile_pic' } })
     return { name: p.username ?? p.name ?? ([p.first_name, p.last_name].filter(Boolean).join(' ') || null), avatar: p.profile_pic ?? null }
   } catch { return { name: null, avatar: null } }
 }
@@ -722,14 +766,14 @@ export async function sendReply(db: SupabaseClient, item: any, text: string, act
   if (item.kind === 'dm') {
     if (acc.platform === 'threads') throw new HttpError(400, 'unsupported_platform')
     const other = String(item.thread_key).replace(/^dm:/, '')
-    const pageId = acc.platform === 'instagram' ? acc.meta?.page_id : acc.escendo_id
-    const r = await fb<{ message_id: string }>(`/${pageId}/messages`, { method: 'POST', token, params: { recipient: JSON.stringify({ id: other }), message: JSON.stringify({ text }), messaging_type: 'RESPONSE' } })
+    const pageId = acc.platform === 'instagram' && !igLogin(acc) ? acc.meta?.page_id : acc.escendo_id
+    const r = await callFor(acc)<{ message_id: string }>(`/${pageId}/messages`, { method: 'POST', token, params: { recipient: JSON.stringify({ id: other }), message: JSON.stringify({ text }), messaging_type: 'RESPONSE' } })
     newId = r.message_id
   } else {
     // ответ идёт в ветку верхнего комментария (Facebook и Instagram держат только 2 уровня)
     const target = item.parent_ext_id ?? item.ext_id
     if (acc.platform === 'facebook') newId = (await fb<{ id: string }>(`/${target}/comments`, { method: 'POST', token, params: { message: text } })).id
-    else if (acc.platform === 'instagram') newId = (await fb<{ id: string }>(`/${target}/replies`, { method: 'POST', token, params: { message: text } })).id
+    else if (acc.platform === 'instagram') newId = (await callFor(acc)<{ id: string }>(`/${target}/replies`, { method: 'POST', token, params: { message: text } })).id
     else newId = (await threadsReply(acc.escendo_id, token, item.ext_id, text)).id
   }
   const row = {
@@ -745,7 +789,7 @@ export async function sendReply(db: SupabaseClient, item: any, text: string, act
 
 /** Скрыть / показать / удалить комментарий на площадке */
 export async function moderate(db: SupabaseClient, item: any, op: 'hide' | 'unhide' | 'delete') {
-  const { data: acc } = await db.from('accounts').select('id,escendo_id,platform').eq('id', item.account_id).maybeSingle()
+  const { data: acc } = await db.from('accounts').select('id,escendo_id,platform,meta').eq('id', item.account_id).maybeSingle()
   if (!acc) throw new HttpError(404, 'account_not_found')
   const token = await tokenFor(db, acc.id)
   if (item.kind === 'dm') throw new HttpError(400, 'unsupported_platform')
@@ -753,13 +797,13 @@ export async function moderate(db: SupabaseClient, item: any, op: 'hide' | 'unhi
     if (acc.platform === 'threads') {
       if (!item.from_me) throw new HttpError(400, 'threads_cannot_delete')
       await th(`/${item.ext_id}`, { method: 'DELETE', token })
-    } else await fb(`/${item.ext_id}`, { method: 'DELETE', token })
+    } else await callFor(acc)(`/${item.ext_id}`, { method: 'DELETE', token })
     await db.from('inbox_items').update({ deleted: true }).eq('id', item.id)
     return
   }
   const hide = op === 'hide'
   if (acc.platform === 'facebook') await fb(`/${item.ext_id}`, { method: 'POST', token, params: { is_hidden: hide } })
-  else if (acc.platform === 'instagram') await fb(`/${item.ext_id}`, { method: 'POST', token, params: { hide } })
+  else if (acc.platform === 'instagram') await callFor(acc)(`/${item.ext_id}`, { method: 'POST', token, params: { hide } })
   else await th(`/${item.ext_id}/manage_reply`, { method: 'POST', token, params: { hide } })
   await db.from('inbox_items').update({ hidden: hide }).eq('id', item.id)
 }

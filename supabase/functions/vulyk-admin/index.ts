@@ -161,7 +161,7 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
     const ret = String(b.return_url ?? '')
     if (!ALLOWED_RETURN.some((o) => ret.startsWith(o + '/'))) throw new HttpError(400, 'bad_return_url')
     // Facebook-страницы + их Instagram, Threads — своё приложение Meta
-    if (platform === 'facebook' || platform === 'threads') {
+    if (platform === 'facebook' || platform === 'instagram' || platform === 'threads') {
       const state = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
       await db.from('oauth_states').insert({ state, kind: platform, admin_id: actor.id, admin_email: actor.email, return_url: ret })
       await audit(db, actor, 'account.connect_started', null, null, { platform, via: 'meta' })

@@ -2,12 +2,12 @@
 // Подпись X-Hub-Signature-256 проверяется секретом приложения; события пишутся в inbox_items.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { admin } from '../_shared/vulyk.ts'
-import { lookupContact, metaTime, saveInbox, tokenFor, type InboxRow } from '../_shared/meta.ts'
+import { callFor, lookupContact, metaTime, saveInbox, tokenFor, type InboxRow } from '../_shared/meta.ts'
 
 const enc = new TextEncoder()
 
 async function validSignature(raw: string, header: string | null): Promise<boolean> {
-  const secrets = [Deno.env.get('META_APP_SECRET'), Deno.env.get('THREADS_APP_SECRET')].filter(Boolean) as string[]
+  const secrets = [Deno.env.get('META_APP_SECRET'), Deno.env.get('INSTAGRAM_APP_SECRET'), Deno.env.get('THREADS_APP_SECRET')].filter(Boolean) as string[]
   if (!header?.startsWith('sha256=') || !secrets.length) return false
   const sig = header.slice(7)
   for (const s of secrets) {
@@ -44,7 +44,7 @@ async function dmRow(db: SupabaseClient, acc: Acc, m: any, meIds: string[]): Pro
   // имя собеседника: из прошлых сообщений, иначе спрашиваем у площадки
   const { data: known } = await db.from('inbox_items').select('author_name,author_avatar').eq('account_id', acc.id).eq('thread_key', `dm:${other}`).eq('from_me', false).not('author_name', 'is', null).limit(1).maybeSingle()
   let contact = known ? { name: known.author_name, avatar: known.author_avatar } : null
-  if (!contact) { try { contact = await lookupContact(acc.platform, other, await tokenFor(db, acc.id)) } catch { contact = { name: null, avatar: null } } }
+  if (!contact) { try { contact = await lookupContact(acc.platform, other, await tokenFor(db, acc.id), callFor(acc)) } catch { contact = { name: null, avatar: null } } }
   return {
     account_id: acc.id, platform: acc.platform, kind: 'dm', ext_id: msg.mid, thread_key: `dm:${other}`,
     author_id: fromMe ? acc.escendo_id : other, author_name: fromMe ? acc.handle : contact?.name ?? null, author_avatar: fromMe ? null : contact?.avatar ?? null,

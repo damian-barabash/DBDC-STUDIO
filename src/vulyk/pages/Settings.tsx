@@ -285,7 +285,7 @@ function Accounts() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Своё приложение Meta: после PIN уходим на страницу входа Facebook / Threads, назад вернёт сервер
-  async function connectMeta(platform: 'facebook' | 'threads') {
+  async function connectMeta(platform: 'facebook' | 'instagram' | 'threads') {
     setMetaBusy(platform)
     const r = await run<{ url: string }>('connect_account', { platform, return_url: location.origin + location.pathname })
     if (r?.url) location.href = r.url
@@ -331,21 +331,20 @@ function Accounts() {
         <div className="card-head">
           <div><h3><I.link />{t.settings.metaTitle}</h3><p>{t.settings.metaText}</p></div>
         </div>
-        <div className="grid row-1-1" style={{ gap: 10 }}>
-          <div className="ai-box meta-card">
-            <div className="hstack" style={{ gap: 6 }}><Plat platform="facebook" /><Plat platform="instagram" /><b style={{ marginLeft: 4 }}>{t.settings.metaFbTitle}</b></div>
-            <p className="muted small">{t.settings.metaFbText}</p>
-            <button className="btn btn-dark" disabled={!!metaBusy} onClick={() => connectMeta('facebook')}>
-              {metaBusy === 'facebook' ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }} style={{ display: 'grid' }}><I.retry /></motion.span> : <I.link />}{t.settings.metaFbBtn}
-            </button>
-          </div>
-          <div className="ai-box meta-card">
-            <div className="hstack" style={{ gap: 6 }}><Plat platform="threads" /><b style={{ marginLeft: 4 }}>{t.settings.metaThTitle}</b></div>
-            <p className="muted small">{t.settings.metaThText}</p>
-            <button className="btn btn-dark" disabled={!!metaBusy} onClick={() => connectMeta('threads')}>
-              {metaBusy === 'threads' ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }} style={{ display: 'grid' }}><I.retry /></motion.span> : <I.link />}{t.settings.metaThBtn}
-            </button>
-          </div>
+        <div className="grid row-3" style={{ gap: 10 }}>
+          {([
+            { k: 'instagram', plats: ['instagram'], title: t.settings.metaIgTitle, text: t.settings.metaIgText, btn: t.settings.metaIgBtn },
+            { k: 'threads', plats: ['threads'], title: t.settings.metaThTitle, text: t.settings.metaThText, btn: t.settings.metaThBtn },
+            { k: 'facebook', plats: ['facebook', 'instagram'], title: t.settings.metaFbTitle, text: t.settings.metaFbText, btn: t.settings.metaFbBtn },
+          ] as const).map((c) => (
+            <div key={c.k} className="ai-box meta-card">
+              <div className="hstack" style={{ gap: 6 }}>{c.plats.map((p) => <Plat key={p} platform={p} />)}<b style={{ marginLeft: 4 }}>{c.title}</b></div>
+              <p className="muted small">{c.text}</p>
+              <button className={`btn ${c.k === 'facebook' ? 'btn-light' : 'btn-dark'}`} style={{ marginTop: 'auto' }} disabled={!!metaBusy} onClick={() => connectMeta(c.k)}>
+                {metaBusy === c.k ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }} style={{ display: 'grid' }}><I.retry /></motion.span> : <I.link />}{c.btn}
+              </button>
+            </div>
+          ))}
         </div>
         <div className="warn-line" style={{ marginTop: 10 }}><I.info />{t.settings.metaTesters}</div>
       </div>
