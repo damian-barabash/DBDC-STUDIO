@@ -142,6 +142,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
 
   const links = [
     { to: '/', icon: I.grid, label: t.nav.dashboard, end: true },
+    { to: '/inbox', icon: I.inbox, label: t.nav.inbox, badge: store.inboxUnread },
     { to: '/posts', icon: I.stack, label: t.nav.posts, badge: pending },
     { to: '/calendar', icon: I.calendar, label: t.nav.calendar },
     { to: '/reports', icon: I.chart, label: t.nav.reports },

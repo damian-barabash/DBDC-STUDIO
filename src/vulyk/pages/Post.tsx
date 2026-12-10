@@ -84,7 +84,7 @@ export default function PostPage() {
   const author = post.created_by ? store.adminById.get(post.created_by) : undefined
   const approver = post.approved_by ? store.adminById.get(post.approved_by) : undefined
   const editable = ['draft', 'pending_approval', 'rejected'].includes(post.status)
-  const sent = !!post.escendo_post_id || !!post.zernio_post_id
+  const sent = !!post.escendo_post_id || !!post.zernio_post_id || !!post.meta_sent
   const approval = store.settings.approval_required === true
   const totals = (['views', 'likes', 'comments', 'shares'] as const).map((k) => ({ k, v: targets.reduce((s, x) => s + (x[k] ?? 0), 0) }))
   // предупреждение про «Входящие» — только для TikTok через Escendo (Zernio публикует сразу)
@@ -139,7 +139,16 @@ export default function PostPage() {
           {sent && ['failed', 'partly_published'].includes(post.status) && <button className="btn btn-light" disabled={busy} onClick={() => act('retry_post', {}, t.common.done)}><I.retry />{t.posts.retry}</button>}
           {(editable || sent) && <button className="btn btn-danger" disabled={busy} onClick={async () => {
             if (!(await confirm(t.posts.deleteConfirm, { danger: true, ok: t.common.delete }))) return
-            if (sent) act('delete_post', {}, t.common.done, () => nav('/posts'))
+            if (sent) {
+              setBusy(true)
+              try {
+                const r = await pin<{ left_on_platform?: string[] }>('delete_post', { post_id: post.id })
+                const left = [...new Set(r.left_on_platform ?? [])]
+                toast(left.length ? fill(t.posts.deletedLeft, { platforms: left.map((x) => t.platform[x] ?? x).join(', ') }) : t.common.done)
+                nav('/posts')
+              } catch (e) { if (!(e instanceof ApiError && e.code === 'cancelled')) toast(errText(e, i18n), 'err') }
+              setBusy(false)
+            }
             else supabase.from('posts').delete().eq('id', post.id).then(({ error }) => { if (error) toast(errText(error, i18n), 'err'); else nav('/posts') })
           }}><I.trash />{t.common.delete}</button>}
         </div>

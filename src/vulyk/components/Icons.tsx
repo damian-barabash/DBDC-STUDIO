@@ -55,6 +55,9 @@ export const I = {
   grip: (p: P) => <S {...p}><circle cx="9" cy="7" r=".9" fill="currentColor" /><circle cx="15" cy="7" r=".9" fill="currentColor" /><circle cx="9" cy="12" r=".9" fill="currentColor" /><circle cx="15" cy="12" r=".9" fill="currentColor" /><circle cx="9" cy="17" r=".9" fill="currentColor" /><circle cx="15" cy="17" r=".9" fill="currentColor" /></S>,
   pencil: (p: P) => <S {...p}><path d="m4 20 4.5-1L19 8.5a2.1 2.1 0 0 0-3-3L5.5 16z" /></S>,
   key: (p: P) => <S {...p}><circle cx="8" cy="15" r="4" /><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></S>,
+  inbox: (p: P) => <S {...p}><path d="M4 13.5 6.2 5.6A2 2 0 0 1 8.1 4h7.8a2 2 0 0 1 1.9 1.6L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><path d="M4 13.5h4.5l1.2 2.2h4.6l1.2-2.2H20" /></S>,
+  reply: (p: P) => <S {...p}><path d="M9.5 6 4 11.5 9.5 17" /><path d="M4.5 11.5H14a6 6 0 0 1 6 6V19" /></S>,
+  send: (p: P) => <S {...p}><path d="M20.5 3.5 10 14" /><path d="m20.5 3.5-6.5 17-4-6.5-6.5-4z" /></S>,
   globe: (p: P) => <S {...p}><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5s1.1-6.1 3.6-8.5Z" /></S>,
 }
 

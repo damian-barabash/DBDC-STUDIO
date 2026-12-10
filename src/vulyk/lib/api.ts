@@ -32,3 +32,11 @@ export function aiCall<T>(kind: 'review' | 'adapt' | 'ideas', payload: Record<st
 export function syncNow() {
   return call<{ ok: true; skipped?: boolean; accounts?: number; posts?: number }>('vulyk-sync', {})
 }
+
+export function inboxReply(itemId: string, text: string) {
+  return call<{ ok: true; id: string }>('vulyk-inbox', { action: 'reply', item_id: itemId, text })
+}
+
+export function inboxRefresh() {
+  return call<{ ok: true; skipped?: boolean; items?: number }>('vulyk-inbox', { action: 'refresh' })
+}

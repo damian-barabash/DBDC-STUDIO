@@ -2,6 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { escendo, mapPostStatus } from './vulyk.ts'
 import { recomputePostStatus, syncZernioAccounts, syncZernioPosts } from './zernio.ts'
+import { pollInbox, syncMetaAccounts, syncMetaMetrics } from './meta.ts'
 
 type EAccount = { id: string; platform: string; handle: string; status?: string; followers?: number | null; project_id?: string | null }
 type ETarget = {
@@ -61,7 +62,8 @@ export async function upsertEscendoPost(db: SupabaseClient, p: EPost, ourPostId?
     const { data } = await db.from('posts').select('id').eq('escendo_post_id', p.id).maybeSingle()
     postId = data?.id
   }
-  const { data: mixed } = postId ? await db.from('posts').select('zernio_post_id').eq('id', postId).maybeSingle() : { data: null }
+  const { data: mixedRow } = postId ? await db.from('posts').select('zernio_post_id,meta_sent').eq('id', postId).maybeSingle() : { data: null }
+  const mixed = mixedRow && (mixedRow.zernio_post_id || mixedRow.meta_sent) ? { zernio_post_id: mixedRow.zernio_post_id ?? 'meta' } : null
   const status = mapPostStatus(p.status)
   const publishedAts = (p.targets ?? []).map((t) => t.published_at).filter(Boolean) as string[]
   const published_at = publishedAts.length ? publishedAts.sort()[0] : null
@@ -182,7 +184,10 @@ export async function syncAll(db: SupabaseClient) {
   // каждый провайдер отдельно: сбой одного не останавливает другой
   const safe = async (name: string, f: () => Promise<number>) => { try { return await f() } catch (e) { console.error(name, e); return 0 } }
   const accounts = (await safe('escendo accounts', () => syncAccounts(db))) + (await safe('zernio accounts', () => syncZernioAccounts(db)))
+    + (await safe('meta accounts', () => syncMetaAccounts(db)))
   const posts = (await safe('escendo posts', () => syncPosts(db))) + (await safe('zernio posts', () => syncZernioPosts(db)))
+  await safe('meta inbox', () => pollInbox(db))
+  await safe('meta metrics', () => syncMetaMetrics(db))
   await computeAlerts(db)
   await purgeMedia(db).catch((e) => console.error('purgeMedia', e))
   await db.from('settings').upsert({ key: 'last_sync', value: { at: new Date().toISOString(), accounts, posts } })

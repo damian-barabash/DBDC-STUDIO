@@ -242,6 +242,8 @@ function Accounts() {
   const [ttUrl, setTtUrl] = useState<string | null>(null)
   const [ttBusy, setTtBusy] = useState(false)
   const [newName, setNewName] = useState('')
+  const [metaBusy, setMetaBusy] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
   const known = useRef(new Set(store.accounts.map((a) => a.id)))
 
   const check = useCallback(async (silent = false) => {
@@ -268,6 +270,27 @@ function Accounts() {
     const n = store.accounts.filter((a) => !known.current.has(a.id)).length
     if (n && waiting) { toast(fill(t.settings.found, { n })); setWaiting(false) }
   }, [store.accounts]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Возврат после входа через Meta: ?meta=ok|error
+  useEffect(() => {
+    const m = params.get('meta')
+    if (!m) return
+    if (m === 'ok') {
+      toast(fill(t.settings.metaConnected, { n: params.get('n') ?? '0', added: params.get('added') ?? '0' }))
+      store.reload(['accounts', 'inbox'])
+    } else {
+      toast(fill(t.settings.metaFailed, { reason: params.get('reason') === 'expired' ? t.settings.metaExpired : (params.get('reason') ?? '') }), 'err')
+    }
+    setParams({ tab: 'accounts' }, { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Своё приложение Meta: после PIN уходим на страницу входа Facebook / Threads, назад вернёт сервер
+  async function connectMeta(platform: 'facebook' | 'threads') {
+    setMetaBusy(platform)
+    const r = await run<{ url: string }>('connect_account', { platform, return_url: location.origin + location.pathname })
+    if (r?.url) location.href = r.url
+    else setMetaBusy(null)
+  }
 
   // TikTok через Zernio: получаем ссылку входа (после PIN) и даём открыть её кликом — так браузер не блокирует окно
   async function connectTiktok() {
@@ -304,6 +327,29 @@ function Accounts() {
 
   return (
     <div className="stack">
+      <div className="card">
+        <div className="card-head">
+          <div><h3><I.link />{t.settings.metaTitle}</h3><p>{t.settings.metaText}</p></div>
+        </div>
+        <div className="grid row-1-1" style={{ gap: 10 }}>
+          <div className="ai-box meta-card">
+            <div className="hstack" style={{ gap: 6 }}><Plat platform="facebook" /><Plat platform="instagram" /><b style={{ marginLeft: 4 }}>{t.settings.metaFbTitle}</b></div>
+            <p className="muted small">{t.settings.metaFbText}</p>
+            <button className="btn btn-dark" disabled={!!metaBusy} onClick={() => connectMeta('facebook')}>
+              {metaBusy === 'facebook' ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }} style={{ display: 'grid' }}><I.retry /></motion.span> : <I.link />}{t.settings.metaFbBtn}
+            </button>
+          </div>
+          <div className="ai-box meta-card">
+            <div className="hstack" style={{ gap: 6 }}><Plat platform="threads" /><b style={{ marginLeft: 4 }}>{t.settings.metaThTitle}</b></div>
+            <p className="muted small">{t.settings.metaThText}</p>
+            <button className="btn btn-dark" disabled={!!metaBusy} onClick={() => connectMeta('threads')}>
+              {metaBusy === 'threads' ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }} style={{ display: 'grid' }}><I.retry /></motion.span> : <I.link />}{t.settings.metaThBtn}
+            </button>
+          </div>
+        </div>
+        <div className="warn-line" style={{ marginTop: 10 }}><I.info />{t.settings.metaTesters}</div>
+      </div>
+
       <div className="card">
         <div className="card-head">
           <div><h3><I.link />{t.settings.connectTitle}</h3><p>{t.settings.connectText}</p></div>
@@ -359,7 +405,8 @@ function Accounts() {
                       <tr key={a.id} style={a.hidden ? { opacity: 0.55 } : undefined}>
                         <td>
                           <button className="hstack" style={{ gap: 8, flexWrap: 'nowrap' }} onClick={() => nav(`/account/${a.id}`)}>
-                            <Plat platform={a.platform} />{a.handle}
+                            <Plat platform={a.platform} />{a.display_name || a.handle}
+                            <span className="muted small">{a.provider === 'meta' ? 'Meta' : a.provider === 'zernio' ? 'Zernio' : 'Escendo'}</span>
                             {fresh.includes(a) && <span className="pill dark">{t.settings.newAccount}</span>}
                             {a.hidden && <span className="pill">{t.settings.hidden}</span>}
                           </button>
@@ -376,7 +423,7 @@ function Accounts() {
                           <button className="btn btn-ghost btn-xs" onClick={async () => { if (await run('set_account_hidden', { account_id: a.id, hidden: !a.hidden }, t.common.done)) store.reload(['accounts']) }}>
                             {a.hidden ? t.settings.show : t.settings.hide}
                           </button>
-                          {a.provider === 'zernio' && a.status !== 'disconnected' && (
+                          {(a.provider === 'zernio' || a.provider === 'meta') && a.status !== 'disconnected' && (
                             <button className="btn btn-ghost btn-xs" onClick={() => disconnect(a)}>{t.settings.disconnect}</button>
                           )}
                         </td>

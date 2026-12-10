@@ -21,9 +21,10 @@ export interface Group {
 
 export interface Account {
   id: string
-  /** ID аккаунта у провайдера (Escendo или Zernio) */
+  /** ID аккаунта у провайдера (Escendo, Zernio или Meta) */
   escendo_id: string
-  provider: 'escendo' | 'zernio'
+  provider: 'escendo' | 'zernio' | 'meta'
+  meta?: { page_id?: string; page_name?: string; kind?: string }
   avatar_url: string | null
   platform: string
   handle: string
@@ -74,6 +75,7 @@ export interface Post {
   reject_reason: string | null
   escendo_post_id: string | null
   zernio_post_id: string | null
+  meta_sent?: boolean
   ai_review: AiReview | null
   external: boolean
   published_at: string | null
@@ -133,4 +135,40 @@ export interface TiktokOptions {
   allow_duet?: boolean
   allow_stitch?: boolean
   ai_generated?: boolean
+}
+
+export type InboxKind = 'comment' | 'dm' | 'mention'
+
+export interface InboxItem {
+  id: string
+  account_id: string
+  platform: string
+  kind: InboxKind
+  ext_id: string
+  parent_ext_id: string | null
+  thread_key: string
+  post_ext_id: string | null
+  post_text: string | null
+  post_permalink: string | null
+  post_thumb: string | null
+  author_id: string | null
+  author_name: string | null
+  author_avatar: string | null
+  text: string | null
+  attachments: { type?: string; url?: string | null; name?: string | null }[]
+  permalink: string | null
+  from_me: boolean
+  sent_by: string | null
+  hidden: boolean
+  deleted: boolean
+  created_at: string
+  received_at: string
+  read_by: string[]
+}
+
+export interface InboxThreadState {
+  account_id: string
+  thread_key: string
+  done_at: string | null
+  done_by: string | null
 }

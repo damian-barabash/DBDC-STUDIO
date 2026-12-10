@@ -20,6 +20,7 @@ const Calendar = lazy(() => import('./pages/Calendar'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Journal = lazy(() => import('./pages/Journal'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Inbox = lazy(() => import('./pages/Inbox'))
 
 const MIN_INTRO = 1500 // прелоадер успевает показать анимацию логотипа целиком
 
@@ -112,6 +113,7 @@ function Panel() {
     p === '/' ? t.nav.dashboard
       : p.startsWith('/account/') ? (accountById.get(p.split('/')[2])?.handle ?? t.nav.accounts)
       : p.startsWith('/post/') ? t.posts.open
+      : p.startsWith('/inbox') ? t.nav.inbox
       : p.startsWith('/compose') ? t.compose.title
       : p.startsWith('/posts') ? t.nav.posts
       : p.startsWith('/calendar') ? t.nav.calendar
@@ -127,6 +129,7 @@ function Panel() {
           <Route path="/post/:id" element={<PostPage />} />
           <Route path="/compose" element={<Compose />} />
           <Route path="/compose/:id" element={<Compose />} />
+          <Route path="/inbox" element={<Inbox />} />
           <Route path="/posts" element={<Posts />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/reports" element={<Reports />} />

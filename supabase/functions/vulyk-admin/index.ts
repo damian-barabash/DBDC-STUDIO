@@ -3,6 +3,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { admin, audit, escendo, handle, HttpError, isoWithOffset, json, requireAdmin } from '../_shared/vulyk.ts'
 import { upsertEscendoPost, type EPost } from '../_shared/sync.ts'
 import { createConnection, disconnectAccount, recomputePostStatus, sendToZernio, upsertZernioPost, zernio } from '../_shared/zernio.ts'
+import { authUrl, deleteMetaTargets, disconnectMeta, metaTick, moderate, queueMetaTargets, retryMetaTargets, type MetaAcc } from '../_shared/meta.ts'
 
 const ALLOWED_RETURN = ['https://dbdcstudio.pl', 'https://www.dbdcstudio.pl', 'http://localhost:5173', 'http://localhost:4173']
 
@@ -116,7 +117,8 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
       throw new HttpError(400, 'already_sent')
     }
     const targets = await resolveTargets(db, post)
-    const esc = targets.filter((x) => x.provider !== 'zernio'), zer = targets.filter((x) => x.provider === 'zernio')
+    const esc = targets.filter((x) => x.provider === 'escendo'), zer = targets.filter((x) => x.provider === 'zernio')
+    const met = targets.filter((x) => x.provider === 'meta')
     let ep: EPost | null = null, zpId: string | null = null
     if (esc.length) {
       ep = await sendToEscendo(db, post, esc)
@@ -133,31 +135,67 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
         await markFailed(db, post.id, zer, e)
       }
     }
+    if (met.length) {
+      try {
+        await queueMetaTargets(db, post, met as unknown as MetaAcc[])
+        await recomputePostStatus(db, post.id)
+      } catch (e) {
+        if (!ep && !zpId) throw e
+        await markFailed(db, post.id, met, e)
+      }
+    }
     await db.from('posts').update({ approved_by: actor.id, approved_at: new Date().toISOString(), reject_reason: null }).eq('id', post.id)
+    // «Опубликовать сейчас»: фото и текст уходят в Meta сразу, видео дообрабатывается по расписанию
+    if (met.length && !(post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now() + 60_000)) {
+      await metaTick(db, 25_000, post.id)
+    }
     await audit(db, actor, approvalRequired ? 'post.approved' : 'post.published', 'posts', post.id, {
       escendo_post_id: ep?.id ?? null, zernio_post_id: zpId, when: post.scheduled_at ?? 'now', accounts: targets.map((t) => `${t.platform}:${t.handle}`),
     })
-    return { escendo_post_id: ep?.id ?? null, zernio_post_id: zpId }
+    return { escendo_post_id: ep?.id ?? null, zernio_post_id: zpId, meta: met.length }
   },
 
   // Подключение аккаунта через Zernio (TikTok): ссылка на вход в TikTok
   async connect_account(db, actor, b) {
     const platform = String(b.platform ?? '')
-    if (platform !== 'tiktok') throw new HttpError(400, 'unsupported_platform')
     const ret = String(b.return_url ?? '')
     if (!ALLOWED_RETURN.some((o) => ret.startsWith(o + '/'))) throw new HttpError(400, 'bad_return_url')
+    // Facebook-страницы + их Instagram, Threads — своё приложение Meta
+    if (platform === 'facebook' || platform === 'threads') {
+      const state = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
+      await db.from('oauth_states').insert({ state, kind: platform, admin_id: actor.id, admin_email: actor.email, return_url: ret })
+      await audit(db, actor, 'account.connect_started', null, null, { platform, via: 'meta' })
+      return { url: authUrl(platform, state) }
+    }
+    if (platform !== 'tiktok') throw new HttpError(400, 'unsupported_platform')
     const c = await createConnection(platform, ret)
     await audit(db, actor, 'account.connect_started', null, null, { platform, via: 'zernio' })
     return { url: c.url }
   },
 
   async disconnect_account(db, actor, b) {
-    const { data: acc } = await db.from('accounts').select('id,escendo_id,provider,platform,handle').eq('id', b.account_id).maybeSingle()
+    const { data: acc } = await db.from('accounts').select('id,escendo_id,provider,platform,handle,meta').eq('id', b.account_id).maybeSingle()
     if (!acc) throw new HttpError(404, 'account_not_found')
+    if (acc.provider === 'meta') {
+      await disconnectMeta(db, acc as MetaAcc)
+      await audit(db, actor, 'account.disconnected', 'accounts', acc.id, { platform: acc.platform, handle: acc.handle, via: 'meta' })
+      return {}
+    }
     if (acc.provider !== 'zernio') throw new HttpError(400, 'unsupported_platform')
     await disconnectAccount(acc.escendo_id)
     await db.from('accounts').update({ status: 'disconnected' }).eq('id', acc.id)
     await audit(db, actor, 'account.disconnected', 'accounts', acc.id, { platform: acc.platform, handle: acc.handle })
+    return {}
+  },
+
+  // Инбокс: скрыть / показать / удалить комментарий на площадке
+  async inbox_moderate(db, actor, b) {
+    const op = String(b.op ?? '')
+    if (!['hide', 'unhide', 'delete'].includes(op)) throw new HttpError(400, 'bad_op')
+    const { data: item } = await db.from('inbox_items').select('*').eq('id', b.item_id).maybeSingle()
+    if (!item) throw new HttpError(404, 'not_found')
+    await moderate(db, item, op as 'hide' | 'unhide' | 'delete')
+    await audit(db, actor, `inbox.${op}`, 'inbox_items', item.id, { platform: item.platform, author: item.author_name, text: String(item.text ?? '').slice(0, 200) })
     return {}
   },
 
@@ -181,6 +219,7 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
       const zp = await zernio(`/posts/${post.zernio_post_id}`, { method: 'PATCH', body: JSON.stringify({ scheduledFor: when.toISOString() }), idem: crypto.randomUUID() })
       if (zp?.id) await upsertZernioPost(db, zp, post.id)
     }
+    await db.from('post_targets').update({ next_try_at: when.toISOString() }).eq('post_id', post.id).eq('status', 'queued').not('ext_state', 'is', null)
     await db.from('posts').update({ scheduled_at: when.toISOString() }).eq('id', post.id)
     await audit(db, actor, 'post.rescheduled', 'posts', post.id, { from: post.scheduled_at, to: when.toISOString() })
     return {}
@@ -188,8 +227,12 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
 
   async retry_post(db, actor, b) {
     const post = await loadPost(db, b.post_id)
-    if (!post.escendo_post_id && !post.zernio_post_id && !['failed', 'partly_published'].includes(post.status)) throw new HttpError(400, 'not_sent')
+    if (!post.escendo_post_id && !post.zernio_post_id && !post.meta_sent && !['failed', 'partly_published'].includes(post.status)) throw new HttpError(400, 'not_sent')
     let retried = 0
+    if (post.meta_sent) {
+      const n = await retryMetaTargets(db, post.id)
+      if (n) { retried += n; await recomputePostStatus(db, post.id); await metaTick(db, 25_000, post.id) }
+    }
     if (post.escendo_post_id) {
       const r = await escendo<{ retried: number; post: EPost }>(`/posts/${post.escendo_post_id}/retry`, { method: 'POST' })
       await upsertEscendoPost(db, r.post, post.id)
@@ -223,11 +266,12 @@ const ACTIONS: Record<string, (db: SupabaseClient, actor: Actor, b: Body) => Pro
         if (!(e instanceof HttpError && [400, 404, 409].includes(e.status))) console.error('zernio delete', e)
       }
     }
+    const left = post.meta_sent ? await deleteMetaTargets(db, post.id) : []
     const paths = (post.media ?? []).flatMap((m: any) => [m.path, m.preview, m.poster]).filter(Boolean)
     if (paths.length) await db.storage.from('vulyk-media').remove(paths)
     await db.from('posts').delete().eq('id', post.id)
-    await audit(db, actor, 'post.deleted', 'posts', post.id, { caption: String(post.caption ?? '').slice(0, 120), escendo_post_id: post.escendo_post_id })
-    return {}
+    await audit(db, actor, 'post.deleted', 'posts', post.id, { caption: String(post.caption ?? '').slice(0, 120), escendo_post_id: post.escendo_post_id, left_on_platform: left })
+    return { left_on_platform: left }
   },
 }
 
@@ -244,11 +288,11 @@ function tempPassword() {
 }
 
 /** Отправка поста в Escendo: медиа → загрузки, аккаунты → id Escendo */
-type Acc = { id: string; escendo_id: string; platform: string; handle: string; provider: string; status: string | null }
+type Acc = { id: string; escendo_id: string; platform: string; handle: string; provider: string; status: string | null; meta?: Record<string, any> }
 
 /** Аккаунты поста: выбранные напрямую + из выбранных групп (без скрытых и отключённых) */
 async function resolveTargets(db: SupabaseClient, post: any): Promise<Acc[]> {
-  const { data: accs } = await db.from('accounts').select('id,escendo_id,platform,handle,provider,group_id,hidden,status')
+  const { data: accs } = await db.from('accounts').select('id,escendo_id,platform,handle,provider,group_id,hidden,status,meta')
   const ids = new Set<string>(post.target_account_ids ?? [])
   for (const acc of accs ?? []) if (acc.group_id && (post.target_group_ids ?? []).includes(acc.group_id)) ids.add(acc.id)
   const targets = (accs ?? []).filter((x) => ids.has(x.id) && !x.hidden && x.status !== 'disconnected')
