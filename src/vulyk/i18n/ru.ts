@@ -152,6 +152,11 @@ export const ru = {
     published: 'Опубликован',
     partly_published: 'Частично',
     failed: 'Ошибка',
+    queued: 'В очереди',
+    pending: 'Ожидает',
+    error: 'Ошибка',
+    cancelled: 'Отменён',
+    deleted: 'Удалён',
   },
   posts: {
     storyBadge: 'Сторис',

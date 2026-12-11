@@ -31,8 +31,8 @@ export function StatusPill({ status }: { status: PostStatus | string }) {
   const { t } = useI18n()
   // тёмные статусы: зелёный — вышло, красный — ошибка/отклонено, жёлтый — в процессе или ждёт
   const tone = status === 'published' ? 'st-ok'
-    : status === 'failed' || status === 'rejected' ? 'st-bad'
-    : status === 'draft' ? 'st-draft'
+    : status === 'failed' || status === 'rejected' || status === 'error' ? 'st-bad'
+    : status === 'draft' || status === 'cancelled' || status === 'deleted' ? 'st-draft'
     : 'st-wait'
   const live = status === 'publishing' || status === 'processing'
   return <span className={`pill st ${tone}${live ? ' live' : ''}`}><span className="d" />{(t.status as Record<string, string>)[status] ?? status}</span>

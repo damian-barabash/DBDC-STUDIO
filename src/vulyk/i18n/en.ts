@@ -153,6 +153,11 @@ export const en: Dict = {
     published: 'Published',
     partly_published: 'Partial',
     failed: 'Failed',
+    queued: 'Queued',
+    pending: 'Pending',
+    error: 'Error',
+    cancelled: 'Cancelled',
+    deleted: 'Deleted',
   },
   posts: {
     storyBadge: 'Story',

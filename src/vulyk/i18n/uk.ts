@@ -153,6 +153,11 @@ export const uk: Dict = {
     published: 'Опубліковано',
     partly_published: 'Частково',
     failed: 'Помилка',
+    queued: 'У черзі',
+    pending: 'Очікує',
+    error: 'Помилка',
+    cancelled: 'Скасовано',
+    deleted: 'Видалено',
   },
   posts: {
     storyBadge: 'Сторіс',
