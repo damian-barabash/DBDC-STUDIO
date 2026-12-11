@@ -52,6 +52,11 @@ export default function Compose() {
   const [ideas, setIdeas] = useState<{ title: string; caption: string; hashtags: string[] }[]>([])
   const [topic, setTopic] = useState('')
   const [aiBusy, setAiBusy] = useState<string | null>(null)
+  // Язык ответа ИИ: 'auto' = как в исходном тексте; выбор запоминается в браузере
+  const [aiLang, setAiLang] = useState<string>(() => { try { return localStorage.getItem('vulyk.aiLang') || 'auto' } catch { return 'auto' } })
+  const [aiLangOther, setAiLangOther] = useState<string>(() => { try { return localStorage.getItem('vulyk.aiLangOther') || '' } catch { return '' } })
+  useEffect(() => { try { localStorage.setItem('vulyk.aiLang', aiLang); localStorage.setItem('vulyk.aiLangOther', aiLangOther) } catch { /* private mode */ } }, [aiLang, aiLangOther])
+  const outLang = aiLang === 'other' ? (aiLangOther.trim() || 'auto') : aiLang
   const [aiTab, setAiTab] = useState<'check' | 'ideas'>('check')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
@@ -156,7 +161,7 @@ export default function Compose() {
   async function ai<T>(kind: 'review' | 'adapt' | 'ideas', payload: Record<string, unknown>) {
     setAiBusy(kind)
     try {
-      return await aiCall<T>(kind, { lang: i18n.lang, platforms, media_kind: mk, ...payload })
+      return await aiCall<T>(kind, { lang: i18n.lang, out_lang: outLang, platforms, media_kind: mk, ...payload })
     } catch (e) {
       if (e instanceof ApiError && e.code === 'ai_daily_limit') toast(fill(t.compose.aiLimit, { n: e.data.limit ?? '' }), 'err')
       else toast(errText(e, i18n), 'err')
@@ -171,8 +176,10 @@ export default function Compose() {
   async function doAdapt() {
     if (!caption.trim()) return toast(t.compose.aiNeedText, 'err')
     if (!effective.length) return toast(t.compose.aiNeedTargets, 'err')
-    const r = await ai<{ captions: { platform: string; caption: string }[] }>('adapt', { caption })
+    if (aiLang === 'other' && !aiLangOther.trim()) return toast(t.compose.aiLangNeed, 'err')
+    const r = await ai<{ language?: string; captions: { platform: string; caption: string }[] }>('adapt', { caption })
     if (!r) return
+    if (r.result.language) toast(fill(t.compose.aiLangDone, { lang: r.result.language }))
     const next = { ...perAcc }
     for (const c of r.result.captions) for (const a of effective.filter((x) => x.platform === c.platform)) next[a.id] = c.caption
     setPerAcc(next)
@@ -234,6 +241,23 @@ export default function Compose() {
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
   const tabAcc = tab !== 'general' ? effective.find((a) => a.id === tab) : undefined
   const curText = tabAcc ? perAcc[tabAcc.id] ?? caption : caption
+
+  const langPicker = (
+    <div className="hstack ai-lang" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span className="muted small">{t.compose.aiLang}</span>
+      <select className="select sm" style={{ flex: '0 1 190px' }} value={aiLang} onChange={(e) => setAiLang(e.target.value)}>
+        <option value="auto">{t.compose.aiLangAuto}</option>
+        <option value="en">English</option>
+        <option value="pl">Polski</option>
+        <option value="uk">Українська</option>
+        <option value="ru">Русский</option>
+        <option value="other">{t.compose.aiLangOther}</option>
+      </select>
+      {aiLang === 'other' && (
+        <input className="input" style={{ flex: '1 1 160px', height: 32, fontSize: 12.5 }} placeholder={t.compose.aiLangOtherPh} value={aiLangOther} maxLength={40} onChange={(e) => setAiLangOther(e.target.value)} />
+      )}
+    </div>
+  )
 
   return (
     <motion.div variants={stagger.container} initial="hidden" animate="show">
@@ -316,6 +340,7 @@ export default function Compose() {
                     <button className="btn btn-dark btn-sm" disabled={!!aiBusy} onClick={doReview}><I.sparkle />{aiBusy === 'review' ? t.common.loading : t.compose.aiCheck}</button>
                     <button className="btn btn-light btn-sm" disabled={!!aiBusy} onClick={doAdapt}>{aiBusy === 'adapt' ? t.common.loading : t.compose.aiAdapt}</button>
                   </div>
+                  {langPicker}
                   <AnimatePresence>
                     {review && (
                       <motion.div className="ai-box" style={{ marginTop: 12 }} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
@@ -351,6 +376,7 @@ export default function Compose() {
                     <input className="input" placeholder={t.compose.aiTopic} value={topic} maxLength={300} onChange={(e) => setTopic(e.target.value)} />
                     <button className="btn btn-dark" disabled={!!aiBusy} onClick={doIdeas}><I.sparkle />{aiBusy === 'ideas' ? t.common.loading : t.compose.aiGenerate}</button>
                   </div>
+                  {langPicker}
                   <div className="stack" style={{ gap: 8, marginTop: 12 }}>
                     {ideas.map((x, i) => (
                       <motion.div key={i} className="ai-box" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
